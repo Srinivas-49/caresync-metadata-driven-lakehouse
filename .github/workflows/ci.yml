@@ -1,0 +1,99 @@
+# CI — runs on every pull request and push to main.
+# Nothing here touches Azure: every check runs on the GitHub runner.
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.11", cache: pip }
+      - run: pip install ruff pyyaml
+      - name: Ruff
+        run: ruff check .
+      - name: Control-DB seed matches /metadata
+        run: python tools/generate_seed.py --check
+
+  unit-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: "17" }
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.11", cache: pip }
+      - run: pip install -e ".[dev]"
+      - name: Framework, DQ engine, loaders, metadata, ADF static validation
+        run: pytest tests/unit -q
+
+  integration-tests:
+    runs-on: ubuntu-latest
+    needs: unit-tests
+    services:
+      postgres:
+        image: postgres:16
+        env: { POSTGRES_PASSWORD: postgres }
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      CARESYNC_PG_DSN: host=localhost port=5432 dbname=postgres user=postgres password=postgres
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: "17" }
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.11", cache: pip }
+      - run: pip install -e ".[dev]"
+      - name: End-to-end scenario (7 pipeline runs, Postgres -> bronze -> silver -> gold)
+        run: pytest tests/integration -q
+
+  adf-validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: "20" }
+      - name: Install ADF utilities
+        working-directory: adf/build
+        run: npm install
+      - name: Validate ADF resources (Microsoft validator)
+        working-directory: adf/build
+        run: >-
+          npm run build validate ${{ github.workspace }}/adf
+          /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-caresync-dev/providers/Microsoft.DataFactory/factories/adfcaresync00
+      - name: Export ARM template
+        working-directory: adf/build
+        run: >-
+          npm run build export ${{ github.workspace }}/adf
+          /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-caresync-dev/providers/Microsoft.DataFactory/factories/adfcaresync00
+          "ArmTemplate"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: adf-arm-template
+          path: adf/build/ArmTemplate
+
+  bundle-validate:
+    runs-on: ubuntu-latest
+    if: ${{ vars.DATABRICKS_HOST != '' }}
+    permissions: { id-token: write, contents: read }
+    environment: dev
+    steps:
+      - uses: actions/checkout@v4
+      - uses: databricks/setup-cli@main
+      - name: Validate Asset Bundle
+        env:
+          DATABRICKS_HOST: ${{ vars.DATABRICKS_HOST }}
+          DATABRICKS_AUTH_TYPE: github-oidc
+          DATABRICKS_CLIENT_ID: ${{ vars.DATABRICKS_CLIENT_ID }}
+        run: databricks bundle validate -t dev

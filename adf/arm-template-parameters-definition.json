@@ -1,0 +1,39 @@
+{
+	"Microsoft.DataFactory/factories": {
+		"properties": {
+			"globalParameters": {
+				"*": {
+					"value": "="
+				}
+			}
+		},
+		"location": "="
+	},
+	"Microsoft.DataFactory/factories/linkedServices": {
+		"*": {
+			"properties": {
+				"typeProperties": {
+					"server": "=",
+					"database": "=",
+					"url": "=",
+					"baseUrl": "=",
+					"domain": "=",
+					"workspaceResourceId": "=",
+					"policyId": "=",
+					"newClusterNodeType": "=",
+					"newClusterNumOfWorker": "="
+				}
+			}
+		}
+	},
+	"Microsoft.DataFactory/factories/triggers": {
+		"properties": {
+			"typeProperties": {
+				"recurrence": {
+					"interval": "=",
+					"frequency": "="
+				}
+			}
+		}
+	}
+}

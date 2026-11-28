@@ -1,0 +1,17 @@
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+*.egg-info/
+build/
+!adf/build/
+adf/build/node_modules/
+adf/build/ArmTemplate/
+adf/build/package-lock.json
+spark-warehouse/
+metastore_db/
+derby.log
+.venv/
+.databricks/
+.DS_Store
+.env

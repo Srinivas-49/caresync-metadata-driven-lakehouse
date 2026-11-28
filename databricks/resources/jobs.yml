@@ -1,0 +1,40 @@
+# Jobs owned by Databricks. Day-to-day loads are orchestrated by ADF
+# (PL_MASTER) calling the generic notebooks; these jobs cover platform setup
+# and a Databricks-native way to rebuild gold without ADF (e.g. after a hotfix).
+resources:
+  jobs:
+    caresync_platform_setup:
+      name: "[${bundle.target}] caresync - platform setup"
+      description: >-
+        Idempotent Unity Catalog setup: catalog, schemas, landing volume, masking
+        functions, calendar reference table, grants and PII column masks
+        generated from metadata/tables.yml. Safe to run after every deploy.
+      max_concurrent_runs: 1
+      tags:
+        project: caresync
+        layer: platform
+      tasks:
+        - task_key: platform_setup
+          notebook_task:
+            notebook_path: ../notebooks/nb_platform_setup.py
+            base_parameters:
+              catalog: ${var.catalog}
+              landing_location: ${var.landing_location}
+              apply_grants: "true"
+      # serverless jobs compute (no cluster block)
+
+    caresync_rebuild_gold:
+      name: "[${bundle.target}] caresync - rebuild gold"
+      description: >-
+        Rebuilds every active gold table from current silver, without ingestion
+        (e.g. after a gold SQL hotfix). Table list and contracts come from /metadata.
+      max_concurrent_runs: 1
+      tags:
+        project: caresync
+        layer: gold
+      tasks:
+        - task_key: rebuild_gold
+          notebook_task:
+            notebook_path: ../notebooks/nb_rebuild_gold.py
+            base_parameters:
+              catalog: ${var.catalog}

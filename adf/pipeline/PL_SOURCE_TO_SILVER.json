@@ -1,0 +1,421 @@
+{
+	"name": "PL_SOURCE_TO_SILVER",
+	"properties": {
+		"description": "Loads ONE table: control DB contract -> copy to landing -> generic Databricks notebook (bronze, DQ, dedupe, silver) -> audit + watermark via ctrl.usp_end_table_run.",
+		"activities": [
+			{
+				"name": "Start Table Run",
+				"type": "Lookup",
+				"dependsOn": [],
+				"policy": {
+					"timeout": "0.00:10:00",
+					"retry": 3,
+					"retryIntervalInSeconds": 60,
+					"secureOutput": false,
+					"secureInput": false
+				},
+				"userProperties": [],
+				"typeProperties": {
+					"source": {
+						"type": "AzureSqlSource",
+						"sqlReaderStoredProcedureName": "[ctrl].[usp_start_table_run]",
+						"storedProcedureParameters": {
+							"run_id": {
+								"value": {
+									"value": "@pipeline().parameters.run_id",
+									"type": "Expression"
+								},
+								"type": "String"
+							},
+							"table_id": {
+								"value": {
+									"value": "@pipeline().parameters.table_id",
+									"type": "Expression"
+								},
+								"type": "Int32"
+							},
+							"stage": {
+								"value": "SOURCE_TO_SILVER",
+								"type": "String"
+							}
+						},
+						"queryTimeout": "00:10:00",
+						"partitionOption": "None"
+					},
+					"dataset": {
+						"referenceName": "ds_sql_control",
+						"type": "DatasetReference"
+					},
+					"firstRowOnly": true
+				}
+			},
+			{
+				"name": "Route By Source System",
+				"type": "Switch",
+				"dependsOn": [
+					{
+						"activity": "Start Table Run",
+						"dependencyConditions": [
+							"Succeeded"
+						]
+					}
+				],
+				"userProperties": [],
+				"typeProperties": {
+					"on": {
+						"value": "@activity('Start Table Run').output.firstRow.source_system",
+						"type": "Expression"
+					},
+					"cases": [
+						{
+							"value": "neon_postgres",
+							"activities": [
+								{
+									"name": "Copy Postgres To Landing",
+									"type": "Copy",
+									"dependsOn": [],
+									"policy": {
+										"timeout": "0.01:00:00",
+										"retry": 2,
+										"retryIntervalInSeconds": 60,
+										"secureOutput": false,
+										"secureInput": false
+									},
+									"userProperties": [],
+									"typeProperties": {
+										"source": {
+											"type": "PostgreSqlV2Source",
+											"query": {
+												"value": "@activity('Start Table Run').output.firstRow.extract_query",
+												"type": "Expression"
+											},
+											"queryTimeout": "01:00:00"
+										},
+										"sink": {
+											"type": "ParquetSink",
+											"storeSettings": {
+												"type": "AzureBlobFSWriteSettings"
+											},
+											"formatSettings": {
+												"type": "ParquetWriteSettings"
+											}
+										},
+										"enableStaging": false,
+										"translator": {
+											"type": "TabularTranslator",
+											"typeConversion": true,
+											"typeConversionSettings": {
+												"allowDataTruncation": false,
+												"treatBooleanAsNumber": false
+											}
+										}
+									},
+									"inputs": [
+										{
+											"referenceName": "ds_postgres_source",
+											"type": "DatasetReference"
+										}
+									],
+									"outputs": [
+										{
+											"referenceName": "ds_adls_parquet",
+											"type": "DatasetReference",
+											"parameters": {
+												"container": "landing",
+												"folder": {
+													"value": "@activity('Start Table Run').output.firstRow.landing_folder",
+													"type": "Expression"
+												}
+											}
+										}
+									]
+								}
+							]
+						},
+						{
+							"value": "adls_csv",
+							"activities": [
+								{
+									"name": "Copy Partner Files To Landing",
+									"type": "Copy",
+									"dependsOn": [],
+									"policy": {
+										"timeout": "0.01:00:00",
+										"retry": 2,
+										"retryIntervalInSeconds": 60,
+										"secureOutput": false,
+										"secureInput": false
+									},
+									"userProperties": [],
+									"typeProperties": {
+										"source": {
+											"type": "BinarySource",
+											"storeSettings": {
+												"type": "AzureBlobFSReadSettings",
+												"recursive": false,
+												"modifiedDatetimeStart": {
+													"value": "@activity('Start Table Run').output.firstRow.watermark_from",
+													"type": "Expression"
+												},
+												"modifiedDatetimeEnd": {
+													"value": "@activity('Start Table Run').output.firstRow.window_end",
+													"type": "Expression"
+												},
+												"deleteFilesAfterCompletion": false
+											},
+											"formatSettings": {
+												"type": "BinaryReadSettings"
+											}
+										},
+										"sink": {
+											"type": "BinarySink",
+											"storeSettings": {
+												"type": "AzureBlobFSWriteSettings",
+												"copyBehavior": "PreserveHierarchy"
+											}
+										},
+										"enableStaging": false
+									},
+									"inputs": [
+										{
+											"referenceName": "ds_adls_binary",
+											"type": "DatasetReference",
+											"parameters": {
+												"container": "source",
+												"folder": {
+													"value": "@activity('Start Table Run').output.firstRow.source_object",
+													"type": "Expression"
+												}
+											}
+										}
+									],
+									"outputs": [
+										{
+											"referenceName": "ds_adls_binary",
+											"type": "DatasetReference",
+											"parameters": {
+												"container": "landing",
+												"folder": {
+													"value": "@activity('Start Table Run').output.firstRow.landing_folder",
+													"type": "Expression"
+												}
+											}
+										}
+									]
+								}
+							]
+						}
+					],
+					"defaultActivities": [
+						{
+							"name": "Unknown Source System",
+							"type": "Fail",
+							"dependsOn": [],
+							"userProperties": [],
+							"typeProperties": {
+								"message": {
+									"value": "@concat('No copy route for source_system ', @activity('Start Table Run').output.firstRow.source_system)",
+									"type": "Expression"
+								},
+								"errorCode": "400"
+							}
+						}
+					]
+				}
+			},
+			{
+				"name": "Source To Silver Notebook",
+				"type": "DatabricksNotebook",
+				"dependsOn": [
+					{
+						"activity": "Route By Source System",
+						"dependencyConditions": [
+							"Succeeded"
+						]
+					}
+				],
+				"policy": {
+					"timeout": "0.02:00:00",
+					"retry": 1,
+					"retryIntervalInSeconds": 60,
+					"secureOutput": false,
+					"secureInput": false
+				},
+				"userProperties": [],
+				"linkedServiceName": {
+					"referenceName": "ls_databricks",
+					"type": "LinkedServiceReference"
+				},
+				"typeProperties": {
+					"notebookPath": {
+						"value": "@concat(pipeline().globalParameters.databricks_notebook_root, '/nb_source_to_silver')",
+						"type": "Expression"
+					},
+					"baseParameters": {
+						"config_json": {
+							"value": "@activity('Start Table Run').output.firstRow.config_json",
+							"type": "Expression"
+						},
+						"catalog": {
+							"value": "@pipeline().globalParameters.uc_catalog",
+							"type": "Expression"
+						}
+					}
+				}
+			},
+			{
+				"name": "End Table Run Success",
+				"type": "SqlServerStoredProcedure",
+				"dependsOn": [
+					{
+						"activity": "Source To Silver Notebook",
+						"dependencyConditions": [
+							"Succeeded"
+						]
+					}
+				],
+				"policy": {
+					"timeout": "0.00:10:00",
+					"retry": 3,
+					"retryIntervalInSeconds": 60,
+					"secureOutput": false,
+					"secureInput": false
+				},
+				"userProperties": [],
+				"linkedServiceName": {
+					"referenceName": "ls_sql_control",
+					"type": "LinkedServiceReference"
+				},
+				"typeProperties": {
+					"storedProcedureName": "[ctrl].[usp_end_table_run]",
+					"storedProcedureParameters": {
+						"run_id": {
+							"value": {
+								"value": "@pipeline().parameters.run_id",
+								"type": "Expression"
+							},
+							"type": "String"
+						},
+						"table_id": {
+							"value": {
+								"value": "@pipeline().parameters.table_id",
+								"type": "Expression"
+							},
+							"type": "Int32"
+						},
+						"stage": {
+							"value": "SOURCE_TO_SILVER",
+							"type": "String"
+						},
+						"status": {
+							"value": "SUCCESS",
+							"type": "String"
+						},
+						"result_json": {
+							"value": {
+								"value": "@activity('Source To Silver Notebook').output.runOutput",
+								"type": "Expression"
+							},
+							"type": "String"
+						}
+					}
+				}
+			},
+			{
+				"name": "End Table Run Failed",
+				"type": "SqlServerStoredProcedure",
+				"dependsOn": [
+					{
+						"activity": "Source To Silver Notebook",
+						"dependencyConditions": [
+							"Failed",
+							"Skipped"
+						]
+					}
+				],
+				"policy": {
+					"timeout": "0.00:10:00",
+					"retry": 3,
+					"retryIntervalInSeconds": 60,
+					"secureOutput": false,
+					"secureInput": false
+				},
+				"userProperties": [],
+				"linkedServiceName": {
+					"referenceName": "ls_sql_control",
+					"type": "LinkedServiceReference"
+				},
+				"typeProperties": {
+					"storedProcedureName": "[ctrl].[usp_end_table_run]",
+					"storedProcedureParameters": {
+						"run_id": {
+							"value": {
+								"value": "@pipeline().parameters.run_id",
+								"type": "Expression"
+							},
+							"type": "String"
+						},
+						"table_id": {
+							"value": {
+								"value": "@pipeline().parameters.table_id",
+								"type": "Expression"
+							},
+							"type": "Int32"
+						},
+						"stage": {
+							"value": "SOURCE_TO_SILVER",
+							"type": "String"
+						},
+						"status": {
+							"value": "FAILED",
+							"type": "String"
+						},
+						"error_message": {
+							"value": {
+								"value": "@coalesce(activity('Source To Silver Notebook')?.error?.message, activity('Route By Source System')?.error?.message, 'Copy to landing failed')",
+								"type": "Expression"
+							},
+							"type": "String"
+						}
+					}
+				}
+			},
+			{
+				"name": "Fail Table",
+				"type": "Fail",
+				"dependsOn": [
+					{
+						"activity": "End Table Run Failed",
+						"dependencyConditions": [
+							"Succeeded"
+						]
+					}
+				],
+				"userProperties": [],
+				"typeProperties": {
+					"message": {
+						"value": "@concat('SOURCE_TO_SILVER failed for table_id ', string(pipeline().parameters.table_id), ': ', coalesce(activity('Source To Silver Notebook')?.error?.message, activity('Route By Source System')?.error?.message, 'Copy to landing failed'))",
+						"type": "Expression"
+					},
+					"errorCode": "500"
+				}
+			}
+		],
+		"parameters": {
+			"table_id": {
+				"type": "int"
+			},
+			"run_id": {
+				"type": "string"
+			}
+		},
+		"folder": {
+			"name": "caresync/children"
+		},
+		"annotations": [
+			"caresync",
+			"metadata-driven"
+		]
+	},
+	"type": "Microsoft.DataFactory/factories/pipelines"
+}

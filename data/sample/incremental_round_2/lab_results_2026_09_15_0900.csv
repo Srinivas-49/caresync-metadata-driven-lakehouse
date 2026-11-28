@@ -1,0 +1,12 @@
+lab_result_id,patient_id,hospital_id,doctor_id,test_name,test_date,result_value,result_unit,result_status,reported_at
+8240,1355,44,489,Lipid Panel,2026-09-06,181.5,mg/dL,Normal,2026-09-15T08:30:00
+8249,2501,12,118,HbA1c,2026-09-14,6.1,%,Normal,2026-09-15T07:00:00
+8250,2602,14,135,Thyroid Panel,2026-09-14,4.9,mIU/L,Abnormal,2026-09-15T07:10:00
+8250,2602,14,135,Thyroid Panel,2026-09-14,4.2,mIU/L,Normal,2026-09-15T08:45:00
+8251,,9,82,Complete Blood Count,2026-09-14,13.1,g/dL,Normal,2026-09-15T07:20:00
+8252,2803,21,207,Lipid Panel,2026-09-14,190,mg/dL,Pending,2026-09-15T07:30:00
+8253,2904,27,262,HbA1c,2026-09-14,N/A,%,Normal,2026-09-15T07:40:00
+8254,3005,33,321,Thyroid Panel,2099-01-01,2.2,mIU/L,Normal,2026-09-15T07:50:00
+8255,3106,38,371,Complete Blood Count,2026-09-14,12.4,g/dL,Normal,2026-09-13T09:00:00
+8256,3207,42,415,Lipid Panel,2026-09-14,-5,mg/dL,Abnormal,2026-09-15T08:00:00
+8257,3308,47,466,HbA1c,2026-09-14,  7.4 ,%,Normal,2026-09-15T08:10:00

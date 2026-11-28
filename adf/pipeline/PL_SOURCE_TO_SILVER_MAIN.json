@@ -1,0 +1,109 @@
+{
+	"name": "PL_SOURCE_TO_SILVER_MAIN",
+	"properties": {
+		"description": "Fans out over every active SOURCE_TO_SILVER table in the control DB (ordered by load_priority).",
+		"activities": [
+			{
+				"name": "Get Tables To Run",
+				"type": "Lookup",
+				"dependsOn": [],
+				"policy": {
+					"timeout": "0.00:10:00",
+					"retry": 3,
+					"retryIntervalInSeconds": 60,
+					"secureOutput": false,
+					"secureInput": false
+				},
+				"userProperties": [],
+				"typeProperties": {
+					"source": {
+						"type": "AzureSqlSource",
+						"sqlReaderStoredProcedureName": "[ctrl].[usp_get_tables_to_run]",
+						"storedProcedureParameters": {
+							"run_id": {
+								"value": {
+									"value": "@pipeline().parameters.run_id",
+									"type": "Expression"
+								},
+								"type": "String"
+							},
+							"stage": {
+								"value": "SOURCE_TO_SILVER",
+								"type": "String"
+							}
+						},
+						"queryTimeout": "00:10:00",
+						"partitionOption": "None"
+					},
+					"dataset": {
+						"referenceName": "ds_sql_control",
+						"type": "DatasetReference"
+					},
+					"firstRowOnly": false
+				}
+			},
+			{
+				"name": "For Each Table",
+				"type": "ForEach",
+				"dependsOn": [
+					{
+						"activity": "Get Tables To Run",
+						"dependencyConditions": [
+							"Succeeded"
+						]
+					}
+				],
+				"userProperties": [],
+				"typeProperties": {
+					"items": {
+						"value": "@activity('Get Tables To Run').output.value",
+						"type": "Expression"
+					},
+					"isSequential": false,
+					"batchCount": 4,
+					"activities": [
+						{
+							"name": "Load Table",
+							"type": "ExecutePipeline",
+							"dependsOn": [],
+							"policy": {
+								"secureInput": false
+							},
+							"userProperties": [],
+							"typeProperties": {
+								"pipeline": {
+									"referenceName": "PL_SOURCE_TO_SILVER",
+									"type": "PipelineReference"
+								},
+								"waitOnCompletion": true,
+								"parameters": {
+									"table_id": {
+										"value": "@item().table_id",
+										"type": "Expression"
+									},
+									"run_id": {
+										"value": "@pipeline().parameters.run_id",
+										"type": "Expression"
+									}
+								}
+							}
+						}
+					]
+				}
+			}
+		],
+		"parameters": {
+			"run_id": {
+				"type": "string"
+			}
+		},
+		"folder": {
+			"name": "caresync"
+		},
+		"annotations": [
+			"caresync",
+			"metadata-driven"
+		]
+	},
+	"type": "Microsoft.DataFactory/factories/pipelines"
+}

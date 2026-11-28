@@ -1,0 +1,74 @@
+# =============================================================================
+# Databricks Asset Bundle — CareSync lakehouse
+#
+#   databricks bundle validate -t dev
+#   databricks bundle deploy   -t dev        # every merge to main (CI/CD)
+#   databricks bundle deploy   -t prod       # on release tag, after approval
+#   databricks bundle run caresync_platform_setup -t dev
+#
+# ADF calls the deployed notebooks at:
+#   ${workspace.file_path}/databricks/notebooks/nb_source_to_silver
+#   ${workspace.file_path}/databricks/notebooks/nb_silver_to_gold
+# (the ADF global parameter `databricks_notebook_root` points there per env).
+# =============================================================================
+bundle:
+  name: caresync
+
+include:
+  - databricks/resources/*.yml
+
+sync:
+  include:
+    - databricks/src/**
+    - databricks/notebooks/**
+    - databricks/sql/**
+    - metadata/**
+    - tools/metadata.py
+  exclude:
+    - data/**
+    - local/**
+    - tests/**
+    - adf/**
+    - "**/__pycache__/**"
+
+variables:
+  catalog:
+    description: Unity Catalog catalog for this environment
+  landing_location:
+    description: abfss:// URL of the ADLS 'landing' container (external location must exist)
+  warehouse_id:
+    description: SQL warehouse that serves the Lakeview dashboard
+    default: ""
+  service_principal:
+    description: Application ID of the deployment / run-as service principal
+    default: ""
+
+targets:
+  dev:
+    mode: development
+    default: true
+    workspace:
+      host: https://adb-7405616768706983.3.azuredatabricks.net
+    variables:
+      catalog: adb_caresync_dev
+      landing_location: abfss://landing@adlscaresync00.dfs.core.windows.net/
+
+  prod:
+    mode: production
+    workspace:
+      host: https://adb-7405616768706983.3.azuredatabricks.net
+      root_path: /Workspace/Shared/.bundle/${bundle.name}/${bundle.target}
+    variables:
+      catalog: adb_caresync
+      landing_location: abfss://landing@adlscaresync00.dfs.core.windows.net/
+    run_as:
+      service_principal_name: ${var.service_principal}
+    permissions:
+      - group_name: caresync_engineers
+        level: CAN_VIEW
+    resources:
+      dashboards:
+        caresync_clinical_insights:
+          display_name: CareSync Clinical Insights
+          file_path: ./databricks/dashboards/caresync_clinical_insights.lvdash.json
+          warehouse_id: ${var.warehouse_id}

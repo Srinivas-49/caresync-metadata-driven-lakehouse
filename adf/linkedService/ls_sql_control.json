@@ -1,0 +1,16 @@
+{
+	"name": "ls_sql_control",
+	"properties": {
+		"description": "Azure SQL control DB (ctrl schema). Managed-identity auth: no SQL password exists.",
+		"annotations": [],
+		"type": "AzureSqlDatabase",
+		"typeProperties": {
+			"server": "sqlservercaresync00.database.windows.net",
+			"database": "db_caresync_00",
+			"encrypt": "mandatory",
+			"trustServerCertificate": false,
+			"authenticationType": "SystemAssignedManagedIdentity"
+		}
+	},
+	"type": "Microsoft.DataFactory/factories/linkedservices"
+}

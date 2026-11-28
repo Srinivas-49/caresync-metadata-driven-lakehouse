@@ -1,0 +1,34 @@
+{
+	"name": "adfcaresync00",
+	"properties": {
+		"globalParameters": {
+			"env": {
+				"type": "string",
+				"value": "DEV"
+			},
+			"email_recipients": {
+				"type": "string",
+				"value": "data-platform-alerts@example.com"
+			},
+			"key_vault_url": {
+				"type": "string",
+				"value": "https://key-vault-caresync-00.vault.azure.net/"
+			},
+			"uc_catalog": {
+				"type": "string",
+				"value": "adb_caresync_dev"
+			},
+			"databricks_notebook_root": {
+				"type": "string",
+				"value": "/Workspace/Users/<deployer>/.bundle/caresync/dev/files/databricks/notebooks"
+			}
+		},
+		"globalConfigurations": {
+			"PipelineBillingEnabled": "true"
+		}
+	},
+	"location": "eastus",
+	"identity": {
+		"type": "SystemAssigned"
+	}
+}

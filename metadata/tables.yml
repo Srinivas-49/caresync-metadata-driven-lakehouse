@@ -1,0 +1,124 @@
+# =============================================================================
+# CareSync — pipeline metadata (single source of truth)
+#
+# Every table the platform loads is declared here. Nothing about a table is
+# hardcoded in ADF or Databricks: adding a new source table is a YAML change
+# plus `make seed`, which regenerates sql/control/04_seed_metadata.sql.
+# CI fails if the generated seed file drifts from this file.
+#
+# load_type
+#   FULL    snapshot replace (small reference data; captures hard deletes)
+#   APPEND  insert-only; with merge_keys, already-seen keys are ignored
+#   MERGE   SCD1 upsert on merge_keys, only rewrites rows whose hash changed
+#   SCD2    full history on merge_keys (effective_from / effective_to / is_current)
+# watermark_type
+#   NONE           always full extract
+#   COLUMN         SELECT ... WHERE <watermark_column> > <last watermark>
+#   FILE_MODIFIED  copy files with lastModified in (last watermark, window_end]
+# =============================================================================
+
+defaults:
+  is_active: true
+  allow_schema_evolution: false
+  load_priority: 100
+
+source_to_silver:
+  - table_name: hospitals
+    source_system: neon_postgres
+    source_schema_name: public
+    source_object: hospitals
+    load_type: MERGE
+    watermark_type: COLUMN
+    watermark_column: updated_at
+    merge_keys: [hospital_id]
+    dedupe_order_by: updated_at
+    cluster_by: [hospital_id]
+    load_priority: 10
+    description: Hospital / facility master data.
+
+  - table_name: doctors
+    source_system: neon_postgres
+    source_schema_name: public
+    source_object: doctors
+    load_type: MERGE
+    watermark_type: COLUMN
+    watermark_column: updated_at
+    merge_keys: [doctor_id]
+    dedupe_order_by: updated_at
+    cluster_by: [hospital_id]
+    load_priority: 10
+    description: Physician roster.
+
+  - table_name: patients
+    source_system: neon_postgres
+    source_schema_name: public
+    source_object: patients
+    load_type: SCD2
+    watermark_type: COLUMN
+    watermark_column: updated_at
+    merge_keys: [patient_id]
+    dedupe_order_by: updated_at
+    scd2_effective_column: updated_at
+    cluster_by: [patient_id]
+    load_priority: 20
+    pii_columns: [first_name, last_name, date_of_birth]
+    description: Patient demographics with full change history (SCD Type 2).
+
+  - table_name: lab_results
+    source_system: adls_csv
+    source_object: lab_results
+    source_file_format: csv
+    load_type: MERGE
+    watermark_type: FILE_MODIFIED
+    merge_keys: [lab_result_id]
+    dedupe_order_by: reported_at
+    allow_schema_evolution: true
+    cluster_by: [test_date]
+    load_priority: 30
+    schema_hints:
+      lab_result_id: bigint
+      patient_id: int
+      hospital_id: int
+      doctor_id: int
+      test_name: string
+      test_date: date
+      result_value: "decimal(10,2)"
+      result_unit: string
+      result_status: string
+      reported_at: timestamp
+    description: >-
+      Partner lab feed. Partners re-send corrected results with the same
+      lab_result_id, so this is a MERGE (not APPEND) on lab_result_id.
+
+  - table_name: insurance_providers
+    source_system: adls_csv
+    source_object: insurance_providers
+    source_file_format: csv
+    load_type: FULL
+    watermark_type: FILE_MODIFIED
+    merge_keys: [insurance_provider_id]
+    load_priority: 30
+    schema_hints:
+      insurance_provider_id: int
+      provider_name: string
+      provider_type: string
+      contact_email: string
+      coverage_region: string
+    description: Partner insurance reference file (full snapshot each drop).
+
+silver_to_gold:
+  - table_name: patient_360
+    depends_on: [patients, hospitals, insurance_providers, lab_results]
+    merge_keys: [patient_id]
+    pii_columns: [first_name, last_name, date_of_birth]
+    description: One row per current patient with hospital, insurance and lab summary.
+
+  - table_name: hospital_daily_summary
+    depends_on: [lab_results, hospitals]
+    merge_keys: [hospital_id, summary_date]
+    description: One row per hospital per day with lab volume, rates and day-over-day trend.
+
+  - table_name: lab_test_trends
+    depends_on: [lab_results]
+    merge_keys: [test_name, year, month]
+    description: One row per test type per month with abnormal/critical rates and MoM trend.

@@ -1,0 +1,14 @@
+{
+	"name": "ds_sql_control",
+	"properties": {
+		"description": "Control DB; queried only through ctrl.usp_* stored procedures.",
+		"linkedServiceName": {
+			"referenceName": "ls_sql_control",
+			"type": "LinkedServiceReference"
+		},
+		"annotations": [],
+		"type": "AzureSqlTable",
+		"schema": []
+	},
+	"type": "Microsoft.DataFactory/factories/datasets"
+}

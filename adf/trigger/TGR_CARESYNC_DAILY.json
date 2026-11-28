@@ -1,0 +1,34 @@
+{
+	"name": "TGR_CARESYNC_DAILY",
+	"properties": {
+		"description": "Daily 05:00 UK time. Kept Stopped in Git; the CD pipeline starts it after deployment.",
+		"annotations": [],
+		"runtimeState": "Stopped",
+		"pipelines": [
+			{
+				"pipelineReference": {
+					"referenceName": "PL_MASTER",
+					"type": "PipelineReference"
+				}
+			}
+		],
+		"type": "ScheduleTrigger",
+		"typeProperties": {
+			"recurrence": {
+				"frequency": "Day",
+				"interval": 1,
+				"startTime": "2026-12-01T05:00:00",
+				"timeZone": "GMT Standard Time",
+				"schedule": {
+					"minutes": [
+						0
+					],
+					"hours": [
+						5
+					]
+				}
+			}
+		}
+	},
+	"type": "Microsoft.DataFactory/factories/triggers"
+}

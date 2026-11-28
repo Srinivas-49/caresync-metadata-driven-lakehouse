@@ -1,0 +1,12 @@
+{
+	"name": "ls_adls_lake",
+	"properties": {
+		"description": "ADLS Gen2 (source + landing containers). Managed-identity auth (Storage Blob Data Contributor).",
+		"annotations": [],
+		"type": "AzureBlobFS",
+		"typeProperties": {
+			"url": "https://adlscaresync00.dfs.core.windows.net/"
+		}
+	},
+	"type": "Microsoft.DataFactory/factories/linkedservices"
+}

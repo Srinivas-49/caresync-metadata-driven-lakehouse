@@ -1,0 +1,25 @@
+{
+	"name": "ls_databricks",
+	"properties": {
+		"description": "Databricks with managed-identity auth (no PAT). Each run gets an ephemeral job cluster governed by a cluster policy that pins the runtime and Unity Catalog single-user access mode.",
+		"annotations": [],
+		"type": "AzureDatabricks",
+		"typeProperties": {
+			"domain": "https://adb-7405616768706983.3.azuredatabricks.net",
+			"authentication": "MSI",
+			"workspaceResourceId": "/subscriptions/<subscription-id>/resourceGroups/<resource-group>/providers/Microsoft.Databricks/workspaces/<workspace-name>",
+			"newClusterVersion": "15.4.x-scala2.12",
+			"newClusterNodeType": "Standard_D4ds_v5",
+			"newClusterNumOfWorker": "1",
+			"policyId": "<caresync-job-cluster-policy-id>",
+			"newClusterSparkEnvVars": {
+				"PYSPARK_PYTHON": "/databricks/python3/bin/python3"
+			},
+			"newClusterCustomTags": {
+				"project": "caresync",
+				"cost_center": "data-platform"
+			}
+		}
+	},
+	"type": "Microsoft.DataFactory/factories/linkedservices"
+}
