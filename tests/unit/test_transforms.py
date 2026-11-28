@@ -4,15 +4,13 @@ from caresync import transforms as T
 
 
 def test_schema_hints_flag_values_that_cannot_be_cast(spark):
-    # Regression: casting column-by-column then checking the column again
-    # compared the already-cast value and missed every failure.
     df = spark.createDataFrame([("1", "6.4"), ("2", "N/A"), ("3", None)], "id string, v string")
     out, missing = T.apply_schema_hints(df, {"id": "int", "v": "decimal(10,2)"})
     rows = {r["id"]: r for r in out.collect()}
     assert rows[1]["_cast_failures"] == []
     assert rows[2]["_cast_failures"] == ["v"] and rows[2]["v"] is None
-    assert rows[3]["_cast_failures"] == []          # NULL in, NULL out: not a cast failure
-    assert '"v":"N/A"' in rows[2]["_raw"]           # raw value preserved for quarantine
+    assert rows[3]["_cast_failures"] == []
+    assert '"v":"N/A"' in rows[2]["_raw"]
     assert missing == []
 
 
@@ -42,7 +40,7 @@ def test_row_hash_is_stable_and_ignores_excluded_columns(spark):
                                "id int, v string, updated_at string")
     cols = T.hash_columns(df, exclude=["updated_at"])
     hashes = [r[0] for r in df.select(T.row_hash_expr(cols)).collect()]
-    assert hashes[0] == hashes[1]   # only the timestamp changed -> same version
+    assert hashes[0] == hashes[1]
     assert hashes[0] != hashes[2]
 
 

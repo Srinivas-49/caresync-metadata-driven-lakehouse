@@ -1,13 +1,3 @@
-"""Static validation of the ADF Git artifacts — catches broken references
-before 'Publish' does (or worse, before a 05:00 run does).
-
-Checks: unique activity names, dependsOn targets exist, activity('X')
-references resolve to an *upstream* activity, pipeline/dataset/linked
-service references exist, parameters/variables/global parameters are
-declared, every stored procedure exists in sql/control with exactly the
-parameter names the pipeline passes, notebooks exist, no secrets in Git.
-"""
-
 from __future__ import annotations
 
 import json
@@ -33,7 +23,6 @@ GLOBALS = set(FACTORY["properties"]["globalParameters"])
 
 
 def walk_activities(activities, scope="root"):
-    """Yield (scope, activity, siblings) for every activity at any depth."""
     for a in activities:
         yield scope, a, activities
         tp = a.get("typeProperties", {})
@@ -78,7 +67,6 @@ def test_activity_graph_is_consistent(name):
             assert set(d["dependencyConditions"]) <= {"Succeeded", "Failed", "Skipped", "Completed"}
     assert len(all_names) == len(set(all_names)), f"{name}: duplicate activity names"
 
-    # every activity('X') used in an expression must exist in this pipeline
     names = set(all_names)
     for _, act, _siblings in walk_activities(pipe["activities"]):
         for s in strings(act):
@@ -86,7 +74,6 @@ def test_activity_graph_is_consistent(name):
                 assert ref in names, f"{name}: {act['name']} references unknown activity {ref!r}"
                 assert ref != act["name"] or act["type"] in ("Fail",), f"{name}: self reference in {ref}"
 
-    # referenced activities must be upstream (ADF only exposes outputs of predecessors)
     def ancestors(act_name, siblings):
         by = {s["name"]: s for s in siblings}
         seen, stack = set(), [act_name]

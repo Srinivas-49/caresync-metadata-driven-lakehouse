@@ -28,7 +28,7 @@ def test_quarantine_warn_and_results(labs):
         r("phone", "REGEX", "WARN", "phone", pattern=r"^[0-9]{3}-[0-9]{4}$"),
     ]
     valid, quarantined, results = evaluate_rows(labs, rules)
-    assert sorted(x["id"] for x in valid.collect()) == [1, 5]          # WARN row 5 (null phone) still loads
+    assert sorted(x["id"] for x in valid.collect()) == [1, 5]
     q = {x["id"]: x["_dq_failures"] for x in quarantined.collect()}
     assert q == {2: ["pid"], 3: ["status"], 4: ["nonneg"]}
     by = {x["rule_name"]: x for x in results}

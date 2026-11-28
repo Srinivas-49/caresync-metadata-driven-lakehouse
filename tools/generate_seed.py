@@ -1,14 +1,3 @@
-"""Generate sql/control/04_seed_metadata.sql from /metadata/*.yml.
-
-    python tools/generate_seed.py           # write the file
-    python tools/generate_seed.py --check   # CI: fail if the file is stale
-
-The generated script is an idempotent MERGE keyed on the natural key
-(table_name, stage), so it can be re-run in every environment on every
-deployment: new tables are inserted, changed ones updated, removed ones
-deactivated (never deleted, so audit history keeps its foreign keys).
-"""
-
 from __future__ import annotations
 
 import json
@@ -16,13 +5,12 @@ import pathlib
 import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
-from metadata import ROOT, load_rules, load_tables, table_for_rule  # noqa: E402
+from metadata import ROOT, load_rules, load_tables, table_for_rule
 
 OUT = ROOT / "sql" / "control" / "04_seed_metadata.sql"
 
 
 def q(value) -> str:
-    """Render a Python value as a T-SQL literal."""
     if value is None or value == [] or value == {}:
         return "NULL"
     if isinstance(value, bool):
@@ -65,13 +53,7 @@ def render() -> str:
 
     rows_sql = ",\n".join(rows)
     rule_rows_sql = ",\n".join(rule_rows)
-    return f"""/* =====================================================================
-   GENERATED FILE — DO NOT EDIT.
-   Source: metadata/tables.yml, metadata/dq_rules.yml
-   Regenerate with: python tools/generate_seed.py
-   Idempotent upsert of pipeline metadata ({len(tables)} tables, {len(rules)} DQ rules).
-   ===================================================================== */
-SET NOCOUNT ON;
+    return f"""SET NOCOUNT ON;
 SET XACT_ABORT ON;
 BEGIN TRANSACTION;
 

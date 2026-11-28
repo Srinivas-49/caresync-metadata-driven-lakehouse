@@ -1,18 +1,3 @@
-"""Table storage abstraction.
-
-All load logic (dedupe, DQ, SCD2 staging, hashing) is plain Spark and is
-shared. Only the last step — physically writing a Delta table — differs:
-
-* ``DeltaSparkStore``  Databricks / Unity Catalog. Delta Lake via Spark
-                       (``MERGE INTO``, liquid clustering, CDF, comments).
-* ``DeltaRsStore``     Local development & CI. Real Delta tables on the
-                       local filesystem via delta-rs (``deltalake``), so the
-                       MERGE semantics under test are Delta's, not a mock.
-
-Both accept the same ``MergeSpec`` (SQL predicate + update/insert
-expressions using aliases ``t`` = target and ``s`` = source).
-"""
-
 from __future__ import annotations
 
 import pathlib
@@ -35,7 +20,7 @@ class MatchedClause:
 class MergeSpec:
     predicate: str
     matched: list[MatchedClause] = field(default_factory=list)
-    insert_values: dict[str, str] | None = None  # None => insert all columns
+    insert_values: dict[str, str] | None = None
     insert_condition: str | None = None
 
 
@@ -50,13 +35,11 @@ class TableStore(ABC):
         self.spark = spark
         self.catalog = catalog
 
-    # ---- naming ---------------------------------------------------------
     def fqn(self, layer: str, name: str) -> str:
         if layer not in LAYERS:
             raise ValueError(f"unknown layer {layer}")
         return f"{self.catalog}.{layer}.{name}"
 
-    # ---- contract -------------------------------------------------------
     @abstractmethod
     def exists(self, layer: str, name: str) -> bool: ...
 
@@ -89,11 +72,7 @@ class TableStore(ABC):
         """Name to use for this table inside a Spark SQL statement."""
 
 
-# =============================================================================
-# Databricks
-# =============================================================================
 class DeltaSparkStore(TableStore):
-    """Unity Catalog managed Delta tables."""
 
     SILVER_PROPERTIES = {
         "delta.enableChangeDataFeed": "true",
@@ -157,18 +136,14 @@ class DeltaSparkStore(TableStore):
         return self.fqn(layer, name)
 
 
-# =============================================================================
-# Local / CI
-# =============================================================================
 class DeltaRsStore(TableStore):
-    """Delta tables on local disk via delta-rs. ``<root>/<layer>/<table>``."""
 
     def __init__(self, spark: SparkSession, catalog: str, root: str | pathlib.Path):
         super().__init__(spark, catalog)
         self.root = pathlib.Path(root)
 
     def path(self, layer: str, name: str) -> str:
-        self.fqn(layer, name)  # validates layer
+        self.fqn(layer, name)
         return str(self.root / layer / name)
 
     def exists(self, layer, name):
@@ -180,8 +155,6 @@ class DeltaRsStore(TableStore):
         import pyarrow as pa
 
         table = df.toArrow()
-        # Spark marks literal/derived columns non-nullable; Delta tables we
-        # create must stay nullable so later batches with NULLs are accepted.
         schema = pa.schema([f.with_nullable(True) for f in table.schema])
         return table.cast(schema)
 
@@ -238,7 +211,6 @@ def _sql_str(value: str) -> str:
 
 
 def _delta_type(spark_type: str):
-    """Map a Spark simpleString type to a delta-rs schema type."""
     from deltalake.schema import PrimitiveType
 
     mapping = {"int": "integer", "bigint": "long", "smallint": "short", "tinyint": "byte",

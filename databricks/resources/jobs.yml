@@ -1,6 +1,3 @@
-# Jobs owned by Databricks. Day-to-day loads are orchestrated by ADF
-# (PL_MASTER) calling the generic notebooks; these jobs cover platform setup
-# and a Databricks-native way to rebuild gold without ADF (e.g. after a hotfix).
 resources:
   jobs:
     caresync_platform_setup:
@@ -21,7 +18,6 @@ resources:
               catalog: ${var.catalog}
               landing_location: ${var.landing_location}
               apply_grants: "true"
-      # serverless jobs compute (no cluster block)
 
     caresync_rebuild_gold:
       name: "[${bundle.target}] caresync - rebuild gold"

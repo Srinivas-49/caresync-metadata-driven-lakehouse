@@ -1,43 +1,31 @@
-/* =====================================================================
-   CareSync — Control Framework v2 : tables
-   Target : Azure SQL Database (ctrl schema)
-   Run order: 01_tables.sql -> 02_procedures.sql -> 03_views.sql
-              -> 04_seed_metadata.sql (generated from /metadata/*.yml)
-   Idempotent: safe to re-run (objects are created only if missing).
-   ===================================================================== */
-
 IF NOT EXISTS (SELECT 1 FROM sys.schemas WHERE name = 'ctrl')
     EXEC('CREATE SCHEMA ctrl');
 GO
 
-/* ---------------------------------------------------------------------
-   ctrl.table_config — one row per managed table, per stage.
-   This row IS the contract passed to Databricks (as JSON) at run time.
-   --------------------------------------------------------------------- */
 IF OBJECT_ID('ctrl.table_config') IS NULL
 CREATE TABLE ctrl.table_config (
     table_id               INT IDENTITY(1,1) CONSTRAINT pk_table_config PRIMARY KEY,
     table_name             VARCHAR(128)  NOT NULL,
     stage                  VARCHAR(20)   NOT NULL
                            CONSTRAINT ck_table_config_stage CHECK (stage IN ('SOURCE_TO_SILVER','SILVER_TO_GOLD')),
-    source_system          VARCHAR(50)   NULL,     -- neon_postgres | adls_csv | silver
+    source_system          VARCHAR(50)   NULL,
     source_schema_name     VARCHAR(128)  NULL,
-    source_object          VARCHAR(256)  NULL,     -- table name or ADLS folder
-    source_file_format     VARCHAR(20)   NULL,     -- csv | parquet | json
+    source_object          VARCHAR(256)  NULL,
+    source_file_format     VARCHAR(20)   NULL,
     load_type              VARCHAR(10)   NOT NULL
                            CONSTRAINT ck_table_config_load_type CHECK (load_type IN ('FULL','APPEND','MERGE','SCD2')),
     watermark_type         VARCHAR(20)   NOT NULL CONSTRAINT df_table_config_wm_type DEFAULT 'NONE'
                            CONSTRAINT ck_table_config_wm_type CHECK (watermark_type IN ('NONE','COLUMN','FILE_MODIFIED')),
     watermark_column       VARCHAR(128)  NULL,
-    merge_keys             VARCHAR(512)  NULL,     -- comma separated business keys
-    dedupe_order_by        VARCHAR(128)  NULL,     -- latest record per key wins
+    merge_keys             VARCHAR(512)  NULL,
+    dedupe_order_by        VARCHAR(128)  NULL,
     scd2_effective_column  VARCHAR(128)  NULL,
-    schema_hints           NVARCHAR(MAX) NULL      -- JSON {"col":"type"} for untyped sources (CSV)
+    schema_hints           NVARCHAR(MAX) NULL
                            CONSTRAINT ck_table_config_schema_hints CHECK (schema_hints IS NULL OR ISJSON(schema_hints) = 1),
     allow_schema_evolution BIT           NOT NULL CONSTRAINT df_table_config_evo DEFAULT 0,
-    cluster_by             VARCHAR(512)  NULL,     -- Delta liquid clustering keys
-    pii_columns            VARCHAR(512)  NULL,     -- masked by Unity Catalog column masks
-    depends_on             VARCHAR(512)  NULL,     -- gold: upstream silver tables
+    cluster_by             VARCHAR(512)  NULL,
+    pii_columns            VARCHAR(512)  NULL,
+    depends_on             VARCHAR(512)  NULL,
     load_priority          INT           NOT NULL CONSTRAINT df_table_config_prio DEFAULT 100,
     description            NVARCHAR(1000) NULL,
     is_active              BIT           NOT NULL CONSTRAINT df_table_config_active DEFAULT 1,
@@ -49,22 +37,16 @@ CREATE TABLE ctrl.table_config (
 );
 GO
 
-/* ---------------------------------------------------------------------
-   ctrl.watermark — high-water mark per table. Only ever moves forward.
-   --------------------------------------------------------------------- */
 IF OBJECT_ID('ctrl.watermark') IS NULL
 CREATE TABLE ctrl.watermark (
     table_id               INT           NOT NULL CONSTRAINT pk_watermark PRIMARY KEY
                            CONSTRAINT fk_watermark_table REFERENCES ctrl.table_config (table_id),
-    watermark_value        VARCHAR(64)   NOT NULL, -- ISO-8601 UTC timestamp
+    watermark_value        VARCHAR(64)   NOT NULL,
     last_run_id            VARCHAR(100)  NULL,
     last_updated_timestamp DATETIME2(3)  NOT NULL CONSTRAINT df_watermark_updated DEFAULT SYSUTCDATETIME()
 );
 GO
 
-/* ---------------------------------------------------------------------
-   ctrl.dq_rule — data quality rules evaluated by the Databricks DQ engine
-   --------------------------------------------------------------------- */
 IF OBJECT_ID('ctrl.dq_rule') IS NULL
 CREATE TABLE ctrl.dq_rule (
     rule_id         INT IDENTITY(1,1) CONSTRAINT pk_dq_rule PRIMARY KEY,
@@ -82,9 +64,6 @@ CREATE TABLE ctrl.dq_rule (
 );
 GO
 
-/* ---------------------------------------------------------------------
-   ctrl.pipeline_run — one row per PL_MASTER execution
-   --------------------------------------------------------------------- */
 IF OBJECT_ID('ctrl.pipeline_run') IS NULL
 CREATE TABLE ctrl.pipeline_run (
     run_id          VARCHAR(100)  NOT NULL CONSTRAINT pk_pipeline_run PRIMARY KEY,
@@ -100,10 +79,6 @@ CREATE TABLE ctrl.pipeline_run (
 );
 GO
 
-/* ---------------------------------------------------------------------
-   ctrl.audit_log — one row per table, per run, per stage
-   (unique per run+table+stage, so ADF retries update the same row)
-   --------------------------------------------------------------------- */
 IF OBJECT_ID('ctrl.audit_log') IS NULL
 CREATE TABLE ctrl.audit_log (
     audit_id          BIGINT IDENTITY(1,1) CONSTRAINT pk_audit_log PRIMARY KEY,
@@ -129,9 +104,6 @@ CREATE TABLE ctrl.audit_log (
 );
 GO
 
-/* ---------------------------------------------------------------------
-   ctrl.dq_result — outcome of every DQ rule, every run
-   --------------------------------------------------------------------- */
 IF OBJECT_ID('ctrl.dq_result') IS NULL
 CREATE TABLE ctrl.dq_result (
     dq_result_id   BIGINT IDENTITY(1,1) CONSTRAINT pk_dq_result PRIMARY KEY,

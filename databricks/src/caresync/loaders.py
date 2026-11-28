@@ -1,9 +1,3 @@
-"""Silver load strategies: FULL, APPEND, MERGE (SCD1) and SCD2.
-
-Every strategy is idempotent: re-running the same batch produces the same
-table (hash-checked updates, insert-only-if-absent, replaceWhere on batch).
-"""
-
 from __future__ import annotations
 
 from dataclasses import dataclass, field
@@ -29,15 +23,8 @@ class LoadMetrics:
     schema_changes: list[str] = field(default_factory=list)
 
 
-# --------------------------------------------------------------------------- schema contract
 def align_to_target(store: TableStore, df: DataFrame, cfg: TableConfig, layer: str = "silver"
                     ) -> tuple[DataFrame, list[str]]:
-    """Enforce the silver schema contract for an incoming batch.
-
-    * new column      -> added to the table if allow_schema_evolution, else fail
-    * missing column  -> filled with NULL (source dropped an optional field)
-    * type difference -> cast to the target type (target wins)
-    """
     if not store.exists(layer, cfg.table_name):
         return df, []
     target: StructType = store.read(layer, cfg.table_name).schema
@@ -66,10 +53,7 @@ def align_to_target(store: TableStore, df: DataFrame, cfg: TableConfig, layer: s
     return out, changes
 
 
-# --------------------------------------------------------------------------- helpers
 def _key_predicate(keys: list[str], source_prefix: str = "s.") -> str:
-    # Identifiers are deliberately unquoted: the same predicate must parse in
-    # Spark SQL (Databricks) and DataFusion SQL (delta-rs, local/CI).
     return " AND ".join(f"t.{k} = {source_prefix}{k}" for k in keys)
 
 
@@ -84,7 +68,6 @@ def _create(store: TableStore, df: DataFrame, cfg: TableConfig) -> LoadMetrics:
     return LoadMetrics(rows_written=n, rows_inserted=n)
 
 
-# --------------------------------------------------------------------------- strategies
 def load_full(store: TableStore, df: DataFrame, cfg: TableConfig) -> LoadMetrics:
     df = df.select(*_cols_for_write(df))
     if not store.exists("silver", cfg.table_name):
@@ -102,13 +85,11 @@ def load_append(store: TableStore, df: DataFrame, cfg: TableConfig) -> LoadMetri
         n = df.count()
         store.write(df, "silver", cfg.table_name, "append")
         return LoadMetrics(rows_written=n, rows_inserted=n)
-    # Insert-only: keys already in silver are ignored (re-delivered files are harmless).
     m = store.merge(df, "silver", cfg.table_name, MergeSpec(predicate=_key_predicate(cfg.merge_keys)))
     return LoadMetrics(rows_written=m.inserted, rows_inserted=m.inserted)
 
 
 def load_merge(store: TableStore, df: DataFrame, cfg: TableConfig) -> LoadMetrics:
-    """SCD1 upsert. Only rows whose content hash changed are rewritten."""
     df = df.select(*_cols_for_write(df))
     if not store.exists("silver", cfg.table_name):
         return _create(store, df, cfg)
@@ -124,15 +105,6 @@ def load_merge(store: TableStore, df: DataFrame, cfg: TableConfig) -> LoadMetric
 
 
 def load_scd2(store: TableStore, df: DataFrame, cfg: TableConfig) -> LoadMetrics:
-    """SCD Type 2 using the 'staged updates' single-MERGE pattern.
-
-    For every incoming key whose hash differs from the current version we
-    stage the row twice:
-      1. with merge keys populated  -> matches the current row -> expire it
-      2. with merge keys NULL       -> never matches            -> insert new version
-    New keys only appear once and are inserted. Unchanged rows are no-ops.
-    One atomic MERGE = no window where a key has zero or two current rows.
-    """
     keys = cfg.merge_keys
     eff_col = cfg.scd2_effective_column
     base = (df.withColumn("effective_from", F.coalesce(F.col(eff_col).cast("timestamp"), F.col("_inserted_at")))

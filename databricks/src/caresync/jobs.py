@@ -1,13 +1,3 @@
-"""Job entry points. Notebooks and the local harness call these and nothing else.
-
-Every job returns a JSON-serialisable result that becomes the notebook exit
-value, which ADF passes to ``ctrl.usp_end_table_run``:
-
-    {"status": "SUCCESS" | "NO_DATA", "rows_read": .., "rows_inserted": ..,
-     "rows_updated": .., "rows_written": .., "rows_quarantined": ..,
-     "new_watermark": "...", "dq_results": [...], "schema_changes": [...]}
-"""
-
 from __future__ import annotations
 
 import datetime as dt
@@ -36,9 +26,6 @@ def _iso(ts: str | None) -> str | None:
     return ts.replace("Z", "") if ts else ts
 
 
-# =============================================================================
-# SOURCE -> BRONZE -> SILVER
-# =============================================================================
 def run_source_to_silver(spark: SparkSession, store: TableStore, landing_root: str,
                          config: str | dict) -> dict:
     started = time.time()
@@ -51,12 +38,9 @@ def run_source_to_silver(spark: SparkSession, store: TableStore, landing_root: s
     raw = transforms.read_landing(spark, landing_path, cfg.source_file_format or
                                   ("csv" if cfg.source_system == "adls_csv" else "parquet"))
     if raw is None:
-        # Nothing landed. For file feeds the window [watermark, window_end] was
-        # fully listed by ADF, so it is safe to move the watermark to window_end.
         new_wm = cfg.window_end if cfg.watermark_type == "FILE_MODIFIED" else None
         return _result("NO_DATA", started, new_watermark=new_wm)
 
-    # ---------------- bronze: raw, append-only, idempotent per batch -------
     bronze = transforms.to_bronze(raw, batch_id, run_ts)
     store.write(bronze, "bronze", cfg.table_name, "overwrite" if store.exists("bronze", cfg.table_name) else "append",
                 replace_where=f"_batch_id = '{batch_id}'", merge_schema=True)
@@ -70,7 +54,6 @@ def run_source_to_silver(spark: SparkSession, store: TableStore, landing_root: s
     else:
         new_wm = None
 
-    # ---------------- silver prep: standardise, type, DQ, dedupe, hash ------
     df = transforms.standardize_strings(batch.drop("_ingested_at"))
     if cfg.schema_hints:
         df, missing = transforms.apply_schema_hints(df, cfg.schema_hints)
@@ -118,35 +101,24 @@ def run_source_to_silver(spark: SparkSession, store: TableStore, landing_root: s
     )
 
 
-# =============================================================================
-# SILVER -> GOLD
-# =============================================================================
 _REF = re.compile(r"\$\{\s*(bronze|silver|gold)\.([a-zA-Z_][a-zA-Z0-9_]*)\s*\}")
 
 
 def render_sql(sql: str, store: TableStore) -> str:
-    """Resolve ``${silver.patients}`` style references for the current store."""
     return _REF.sub(lambda m: store.sql_ref(m.group(1), m.group(2)), sql)
 
 
 def run_silver_to_gold(spark: SparkSession, store: TableStore, sql_dir: str | pathlib.Path,
                        config: str | dict) -> dict:
-    """Build a gold table, check its contract, then publish (write-audit-publish).
-
-    The new version is only written after every FAIL rule passes, so a bad
-    build never replaces the version that dashboards are reading.
-    """
     started = time.time()
     cfg = TableConfig.from_json(config)
     sql_file = pathlib.Path(sql_dir) / f"{cfg.table_name}.sql"
     query = render_sql(sql_file.read_text(), store)
     df = spark.sql(query)
 
-    dq_results = quality.evaluate_table(df, cfg.dq_rules)  # raises before publish
+    dq_results = quality.evaluate_table(df, cfg.dq_rules)
 
     n = df.count()
-    # No overwriteSchema: a changed gold schema is a breaking change for BI /
-    # Genie consumers and must be a deliberate migration, not a side effect.
     store.write(df, "gold", cfg.table_name, "overwrite",
                 cluster_by=cfg.merge_keys or None, comment=cfg.description)
     return _result("SUCCESS", started, rows_read=n, rows_written=n, rows_inserted=n, dq_results=dq_results)
@@ -159,7 +131,6 @@ def run_reference(spark: SparkSession, store: TableStore, sql_file: str | pathli
     return df.count()
 
 
-# =============================================================================
 def _result(status: str, started: float, **kw) -> dict:
     out = {
         "status": status,
@@ -173,5 +144,4 @@ def _result(status: str, started: float, **kw) -> dict:
 
 
 def to_exit_value(result: dict) -> str:
-    """Serialise for dbutils.notebook.exit (ADF reads it as runOutput)."""
     return json.dumps(result, default=str)

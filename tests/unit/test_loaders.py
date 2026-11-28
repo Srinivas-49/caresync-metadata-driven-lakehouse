@@ -25,7 +25,7 @@ def test_merge_only_rewrites_changed_rows(spark, store):
     cfg = make_cfg()
     load_merge(store, batch(spark, [(1, "a", "x", TS1), (2, "b", "y", TS1)]), cfg)
     m = load_merge(store, batch(spark, [(1, "a", "x", TS2), (2, "B", "y", TS2), (3, "c", "z", TS2)], ts=TS2), cfg)
-    assert (m.rows_inserted, m.rows_updated) == (1, 1)     # id 1: only updated_at moved -> untouched
+    assert (m.rows_inserted, m.rows_updated) == (1, 1)
     rows = {r["id"]: r for r in store.read("silver", "t").collect()}
     assert rows[2]["name"] == "B" and rows[2]["_inserted_at"] == TS1 and rows[2]["_updated_at"] == TS2
     assert rows[1]["_updated_at"] == TS1
@@ -57,18 +57,19 @@ def test_full_replaces_snapshot_and_captures_deletes(spark, store):
 
 def test_scd2_keeps_full_history(spark, store):
     cfg = make_cfg(load_type="SCD2", scd2_effective_column="updated_at")
-    scd = lambda rows, ts: load_scd2(store, batch(spark, rows, ts=ts), cfg)  # noqa: E731
+    def scd(rows, ts):
+        return load_scd2(store, batch(spark, rows, ts=ts), cfg)
+
     scd([(1, "a", "London", TS1), (2, "b", "Leeds", TS1)], TS1)
     m = scd([(1, "a", "Manchester", TS2), (2, "b", "Leeds", TS2), (3, "c", "York", TS2)], TS2)
-    assert (m.rows_inserted, m.rows_updated) == (2, 1)      # new version of 1 + new key 3; 1 expired
+    assert (m.rows_inserted, m.rows_updated) == (2, 1)
 
     t = store.read("silver", "t").orderBy("id", "effective_from").collect()
     p1 = [r for r in t if r["id"] == 1]
     assert [(r["city"], r["is_current"]) for r in p1] == [("London", False), ("Manchester", True)]
     assert p1[0]["effective_to"] == p1[1]["effective_from"] == TS2
-    assert len([r for r in t if r["id"] == 2]) == 1          # unchanged -> no new version
+    assert len([r for r in t if r["id"] == 2]) == 1
 
-    # replaying the same batch creates nothing new
     m = scd([(1, "a", "Manchester", TS2)], TS2)
     assert (m.rows_inserted, m.rows_updated) == (0, 0)
     current = store.read("silver", "t").where("is_current").groupBy("id").count().collect()

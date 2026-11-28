@@ -1,13 +1,4 @@
 # Databricks notebook source
-# MAGIC %md
-# MAGIC # nb_silver_to_gold — generic gold builder
-# MAGIC
-# MAGIC Runs `databricks/sql/gold/<table_name>.sql`, checks the table's contract rules
-# MAGIC (unique keys, ranges, non-empty) and only then overwrites the gold table
-# MAGIC (**write-audit-publish**: a failed check leaves the previous version in place).
-
-# COMMAND ----------
-
 # MAGIC %run ./_bootstrap_path
 
 # COMMAND ----------

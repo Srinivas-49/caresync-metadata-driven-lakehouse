@@ -1,18 +1,3 @@
-"""Local end-to-end harness — runs the whole platform with no Azure resources.
-
-    Azure component            Local stand-in
-    -------------------------  ------------------------------------------------
-    Neon Postgres (source)     throwaway PostgreSQL cluster (or $CARESYNC_PG_DSN)
-    ADLS 'source' container    <work>/source/<object>/ files with real mtimes
-    ADLS 'landing' container   <work>/landing/...
-    Azure SQL control DB       SQLite, same tables and procedure semantics
-    ADF PL_MASTER              LocalOrchestrator.run_master() — same control flow
-    Databricks + Unity Catalog local Spark + real Delta tables via delta-rs
-
-The Databricks code under test is the production package (databricks/src/
-caresync) — the harness only replaces orchestration and storage endpoints.
-"""
-
 from __future__ import annotations
 
 import datetime as dt
@@ -33,7 +18,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "databricks" / "src"))
 sys.path.insert(0, str(ROOT / "tools"))
 
-from metadata import load_rules, load_tables  # noqa: E402
+from metadata import load_rules, load_tables
 
 PG_BIN = pathlib.Path(os.environ.get("PG_BIN", "/usr/lib/postgresql/16/bin"))
 
@@ -46,9 +31,6 @@ def parse_ts(value: str) -> dt.datetime:
     return dt.datetime.fromisoformat(value.replace("Z", "")).replace(tzinfo=None)
 
 
-# =============================================================================
-# Spark
-# =============================================================================
 def local_spark():
     from pyspark.sql import SparkSession
 
@@ -58,22 +40,17 @@ def local_spark():
             .config("spark.sql.session.timeZone", "UTC")
             .config("spark.sql.shuffle.partitions", "4")
             .config("spark.sql.ansi.enabled", "true")
-            .config("spark.driver.memory", "2g")
+            .config("spark.driver.memory", os.environ.get("CARESYNC_DRIVER_MEMORY", "2g"))
+            .config("spark.driver.maxResultSize", "0")
             .getOrCreate())
 
 
-# =============================================================================
-# Postgres source
-# =============================================================================
 class LocalPostgres:
-    """A disposable PostgreSQL cluster, or an existing one via $CARESYNC_PG_DSN."""
 
     def __init__(self, workdir: pathlib.Path, port: int = 54329):
         self.workdir = workdir
         self.port = port
         self.external_dsn = os.environ.get("CARESYNC_PG_DSN")
-        # Own temp dir: the postgres OS user may not be able to traverse workdir
-        # (e.g. pytest's per-user 0700 tmp) when the harness runs as root.
         self.datadir = pathlib.Path(tempfile.mkdtemp(prefix="caresync-pg-")) / "pgdata"
         self._started = False
 
@@ -119,7 +96,6 @@ class LocalPostgres:
             cur.execute(sql)
 
     def extract_to_parquet(self, query: str, target_dir: pathlib.Path) -> int:
-        """Emulates the ADF Copy activity: Postgres query -> Parquet in landing."""
         import psycopg2
         import pyarrow as pa
         import pyarrow.parquet as pq
@@ -129,15 +105,12 @@ class LocalPostgres:
             names = [d[0] for d in cur.description]
             rows = [dict(zip(names, r, strict=True)) for r in cur.fetchall()]
         if not rows:
-            return 0  # ADF writes no file for an empty result with this sink config
+            return 0
         target_dir.mkdir(parents=True, exist_ok=True)
         pq.write_table(pa.Table.from_pylist(rows), target_dir / "part-00000.snappy.parquet")
         return len(rows)
 
 
-# =============================================================================
-# Control DB (SQLite stand-in for Azure SQL ctrl schema + procedures)
-# =============================================================================
 class ControlDB:
     DDL = """
     CREATE TABLE table_config (table_id INTEGER PRIMARY KEY, table_name TEXT, stage TEXT, meta TEXT,
@@ -178,7 +151,6 @@ class ControlDB:
     def q(self, sql, *args):
         return [dict(r) for r in self.conn.execute(sql, args).fetchall()]
 
-    # ---- usp_start_pipeline_run
     def start_pipeline_run(self, run_id: str) -> dict:
         now = utcnow()
         self.conn.execute("INSERT OR REPLACE INTO pipeline_run (run_id, status, start_time) VALUES (?,?,?)",
@@ -186,7 +158,6 @@ class ControlDB:
         self.conn.commit()
         return {"run_id": run_id, "run_date": now.date().isoformat(), "window_end": now.isoformat() + "Z"}
 
-    # ---- usp_get_tables_to_run
     def get_tables_to_run(self, run_id: str, stage: str) -> list[dict]:
         if stage == "SILVER_TO_GOLD":
             failed = {r["table_name"] for r in self.q(
@@ -206,7 +177,6 @@ class ControlDB:
             "AND NOT EXISTS (SELECT 1 FROM audit_log a WHERE a.adf_run_id=? AND a.table_id=c.table_id "
             "AND a.stage=? AND a.status='SKIPPED') ORDER BY load_priority, table_id", stage, run_id, stage)
 
-    # ---- usp_start_table_run
     def start_table_run(self, run_id: str, table_id: int, stage: str) -> dict:
         existing = self.q("SELECT attempt FROM audit_log WHERE adf_run_id=? AND table_id=? AND stage=?",
                           run_id, table_id, stage)
@@ -248,7 +218,6 @@ class ControlDB:
                 "watermark_from": watermark_from, "window_end": window_end, "landing_folder": landing_folder,
                 "extract_query": extract_query, "config_json": json.dumps(config)}
 
-    # ---- usp_end_table_run
     def end_table_run(self, run_id, table_id, stage, status, result_json=None, error_message=None):
         result = json.loads(result_json) if result_json else {}
         final = ("NO_DATA" if status == "SUCCESS" and result.get("status") == "NO_DATA"
@@ -268,11 +237,10 @@ class ControlDB:
                                d["failed_count"], d["failed_pct"], int(d["passed"])))
         if final in ("SUCCESS", "NO_DATA") and new_wm:
             cur = self.q("SELECT watermark_value FROM watermark WHERE table_id=?", table_id)
-            if not cur or parse_ts(new_wm) > parse_ts(cur[0]["watermark_value"]):  # monotonic
+            if not cur or parse_ts(new_wm) > parse_ts(cur[0]["watermark_value"]):
                 self.conn.execute("INSERT OR REPLACE INTO watermark VALUES (?,?,?)", (table_id, new_wm, run_id))
         self.conn.commit()
 
-    # ---- usp_end_pipeline_run
     def end_pipeline_run(self, run_id: str) -> dict:
         self.conn.execute("UPDATE audit_log SET status='FAILED', error_message=COALESCE(error_message,"
                           "'Run ended while table was IN_PROGRESS') WHERE adf_run_id=? AND status='IN_PROGRESS'",
@@ -288,7 +256,6 @@ class ControlDB:
         self.conn.commit()
         return {"run_id": run_id, "status": status, "tables_total": total, "tables_failed": failed + skipped}
 
-    # ---- usp_get_run_summary
     def run_summary(self, run_id: str) -> list[dict]:
         return self.q(
             "SELECT c.table_name, a.stage, a.status, a.attempt, a.rows_read, a.rows_inserted, a.rows_updated, "
@@ -305,9 +272,6 @@ class ControlDB:
         return r[0]["watermark_value"] if r else None
 
 
-# =============================================================================
-# Orchestrator — mirrors adf/pipeline/PL_MASTER and its children
-# =============================================================================
 @dataclass
 class RunReport:
     run_id: str
@@ -334,9 +298,7 @@ class LocalOrchestrator:
         self.store = DeltaRsStore(self.spark, "caresync_local", self.lake_dir)
         self.sql_dir = ROOT / "databricks" / "sql"
 
-    # ---------------------------------------------------------------- setup
     def bootstrap(self) -> None:
-        """Source DB + reference data (the Databricks 'bootstrap' job)."""
         from caresync.jobs import run_reference
 
         self.pg.start()
@@ -345,7 +307,6 @@ class LocalOrchestrator:
 
     def drop_file(self, src: pathlib.Path, source_object: str, name: str | None = None,
                   modified: dt.datetime | None = None) -> pathlib.Path:
-        """A partner drops a file into the ADLS 'source' container."""
         target = self.source_dir / source_object / (name or src.name)
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy(src, target)
@@ -356,22 +317,19 @@ class LocalOrchestrator:
     def close(self) -> None:
         self.pg.stop()
 
-    # ---------------------------------------------------------------- copy activities
     def _copy_postgres(self, run: dict) -> None:
         self.pg.extract_to_parquet(run["extract_query"], self.landing_dir / run["landing_folder"])
 
     def _copy_files(self, run: dict) -> None:
-        """ADF Binary Copy with modifiedDatetimeStart/End = (watermark, window_end]."""
         src = self.source_dir / run["source_object"]
         start, end = parse_ts(run["watermark_from"]), parse_ts(run["window_end"])
         dest = self.landing_dir / run["landing_folder"]
         for f in sorted(src.glob("*")) if src.exists() else []:
             mtime = dt.datetime.fromtimestamp(f.stat().st_mtime, dt.UTC).replace(tzinfo=None)
-            if start <= mtime < end:  # ADF: start inclusive, end exclusive
+            if start <= mtime < end:
                 dest.mkdir(parents=True, exist_ok=True)
                 shutil.copy2(f, dest / f.name)
 
-    # ---------------------------------------------------------------- PL_SOURCE_TO_SILVER
     def _source_to_silver(self, run_id: str, table: dict) -> None:
         from caresync.jobs import run_source_to_silver, to_exit_value
 
@@ -384,13 +342,12 @@ class LocalOrchestrator:
                 self._copy_files(run)
             result = run_source_to_silver(self.spark, self.store, str(self.landing_dir), run["config_json"])
             self.ctrl.end_table_run(run_id, table["table_id"], stage, "SUCCESS", to_exit_value(result))
-        except Exception as exc:  # ADF: notebook activity 'Failed' path
+        except Exception as exc:
             payload = getattr(exc, "results", None)
             result_json = json.dumps({"status": "FAILED", "dq_results": payload}) if payload else None
             self.ctrl.end_table_run(run_id, table["table_id"], stage, "FAILED", result_json,
                                     f"{type(exc).__name__}: {exc}\n{traceback.format_exc(limit=3)}")
 
-    # ---------------------------------------------------------------- PL_SILVER_TO_GOLD
     def _silver_to_gold(self, run_id: str, table: dict) -> None:
         from caresync.jobs import run_silver_to_gold, to_exit_value
 
@@ -403,7 +360,6 @@ class LocalOrchestrator:
             self.ctrl.end_table_run(run_id, table["table_id"], stage, "FAILED", None,
                                     f"{type(exc).__name__}: {exc}")
 
-    # ---------------------------------------------------------------- PL_MASTER
     def run_master(self, run_id: str | None = None) -> RunReport:
         run_id = run_id or str(uuid.uuid4())
         self.ctrl.start_pipeline_run(run_id)
@@ -414,7 +370,7 @@ class LocalOrchestrator:
             self._silver_to_gold(run_id, t)
         status = self.ctrl.end_pipeline_run(run_id)
         summary = self.ctrl.run_summary(run_id)
-        email = self._render_email(run_id, status, summary)  # PL_SEND_EMAIL runs on success AND failure
+        email = self._render_email(run_id, status, summary)
         return RunReport(run_id, status["status"], summary, email)
 
     def _render_email(self, run_id: str, status: dict, summary: list[dict]) -> pathlib.Path:
@@ -429,6 +385,5 @@ class LocalOrchestrator:
         path.write_text(html)
         return path
 
-    # ---------------------------------------------------------------- inspection helpers
     def table(self, layer: str, name: str):
         return self.store.read(layer, name)

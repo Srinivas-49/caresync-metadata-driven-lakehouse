@@ -1,22 +1,25 @@
-.PHONY: install lint seed test unit integration e2e
+.PHONY: install lint seed test unit integration e2e bench
 
-install:            ## dev environment (needs Java 17+ for Spark)
+install:
 	pip install -e ".[dev]"
 
-lint:               ## static checks
+lint:
 	ruff check .
 	python tools/generate_seed.py --check
 
-seed:               ## regenerate sql/control/04_seed_metadata.sql from /metadata
+seed:
 	python tools/generate_seed.py
 
-unit:               ## fast tests: framework, DQ, loaders, metadata, ADF static validation
+unit:
 	pytest tests/unit
 
-integration:        ## full scenario: Postgres + Spark + Delta, 7 pipeline runs (~2 min)
+integration:
 	pytest tests/integration
 
 test: lint unit integration
 
-e2e:                ## run the scenario and print the run reports
+e2e:
 	python local/run_e2e.py --keep
+
+bench:
+	CARESYNC_DRIVER_MEMORY=4g python local/benchmark.py --sizes 100000,500000

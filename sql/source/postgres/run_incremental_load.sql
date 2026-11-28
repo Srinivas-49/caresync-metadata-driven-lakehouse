@@ -1,16 +1,5 @@
-/* =====================================================================
-    CareSync Health Network - Incremental source load
-   Target: Neon Postgres (source system, schema: public)
-
-    Inserts and updates hospitals, doctors, and patients.
-    The updated_at column is explicitly refreshed for every update.
-   ===================================================================== */
-
 BEGIN;
 
-/* ---------------------------------------------------------------------
-   1. Insert a new hospital and its doctors
-   --------------------------------------------------------------------- */
 WITH new_hospital AS (
     INSERT INTO hospitals (
         hospital_name,
@@ -55,9 +44,6 @@ CROSS JOIN (VALUES
     ('Liam', 'Turner', 'Neurology', '555-9002')
 ) AS doctor(first_name, last_name, specialty, phone_number);
 
-/* ---------------------------------------------------------------------
-   2. Update existing hospitals and doctors
-   --------------------------------------------------------------------- */
 UPDATE hospitals
 SET
     bed_count = bed_count + 25,
@@ -72,9 +58,6 @@ SET
     updated_at = CURRENT_TIMESTAMP
 WHERE doctor_id = 1;
 
-/* ---------------------------------------------------------------------
-   3. Insert new patients
-   --------------------------------------------------------------------- */
 INSERT INTO patients (
     first_name,
     last_name,
@@ -121,9 +104,6 @@ VALUES
         CURRENT_TIMESTAMP
     );
 
-/* ---------------------------------------------------------------------
-    4. Update existing patients
-   --------------------------------------------------------------------- */
 UPDATE patients
 SET
     city = 'Houston',

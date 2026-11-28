@@ -1,9 +1,3 @@
-# CD — promotes the same commit through environments.
-#   push to main  -> dev   (automatic)
-#   tag v*.*.*    -> prod  (GitHub Environment 'prod' requires reviewer approval)
-#
-# Auth: GitHub OIDC federated credentials on an Entra ID service principal.
-# No client secrets, PATs or storage keys are stored in GitHub.
 name: cd
 
 on:
@@ -78,7 +72,7 @@ jobs:
 
   adf:
     needs: [resolve, databricks]
-    if: needs.resolve.outputs.env == 'prod'   # dev factory is Git-connected (authoring mode)
+    if: needs.resolve.outputs.env == 'prod'
     runs-on: ubuntu-latest
     environment: prod
     steps:

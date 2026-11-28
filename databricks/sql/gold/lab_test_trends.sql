@@ -1,9 +1,3 @@
--- =====================================================================
--- gold.lab_test_trends  (STTM sheet: lab_test_trends)
--- Grain   : one row per test_name per calendar month
--- Sources : silver.lab_results, silver.calendar
--- Window  : LAG(abnormal_rate_pct) per test for month-over-month trend
--- =====================================================================
 WITH monthly AS (
   SELECT
     test_name,

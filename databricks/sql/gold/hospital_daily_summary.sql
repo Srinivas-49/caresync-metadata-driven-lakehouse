@@ -1,9 +1,3 @@
--- =====================================================================
--- gold.hospital_daily_summary  (STTM sheet: hospital_daily_summary)
--- Grain   : one row per hospital per calendar day
--- Sources : silver.lab_results, silver.hospitals, silver.calendar
--- Window  : LAG(total_tests) per hospital for day-over-day trend
--- =====================================================================
 WITH daily AS (
   SELECT
     hospital_id,

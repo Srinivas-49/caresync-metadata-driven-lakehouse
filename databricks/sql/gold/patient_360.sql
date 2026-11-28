@@ -1,11 +1,3 @@
--- =====================================================================
--- gold.patient_360  (STTM sheet: patient_360)
--- Grain   : one row per patient (current SCD2 version only)
--- Sources : silver.patients (SCD2), silver.hospitals, silver.insurance_providers,
---           silver.lab_results (aggregated per patient)
--- Load    : full rebuild, published only after contract checks pass
--- Refs    : ${layer.table} is resolved per environment by caresync.jobs.render_sql
--- =====================================================================
 WITH lab_agg AS (
   SELECT
     patient_id,

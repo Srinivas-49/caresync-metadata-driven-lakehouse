@@ -1,18 +1,4 @@
 # Databricks notebook source
-# MAGIC %md
-# MAGIC # nb_source_to_silver — generic loader for every source table
-# MAGIC
-# MAGIC Called by ADF `PL_SOURCE_TO_SILVER` once per table. All behaviour comes from
-# MAGIC `config_json` (built by `ctrl.usp_start_table_run`); there is no table-specific code.
-# MAGIC
-# MAGIC landing (UC volume) → **bronze** (append-only, idempotent per batch) →
-# MAGIC standardise → type (schema hints) → **DQ** (quarantine / warn / fail) →
-# MAGIC dedupe → hash → schema contract → **silver** (FULL / APPEND / MERGE / SCD2)
-# MAGIC
-# MAGIC Exit value: JSON metrics consumed by `ctrl.usp_end_table_run`.
-
-# COMMAND ----------
-
 # MAGIC %run ./_bootstrap_path
 
 # COMMAND ----------

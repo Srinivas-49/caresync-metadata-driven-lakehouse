@@ -1,9 +1,3 @@
-"""Load and validate the pipeline metadata in /metadata.
-
-Shared by the seed generator (T-SQL), the local harness (SQLite control
-store) and the tests, so there is exactly one definition of every table.
-"""
-
 from __future__ import annotations
 
 import pathlib
@@ -174,7 +168,6 @@ def load_rules(tables: list[TableMeta], path: pathlib.Path | None = None) -> lis
 
 
 def table_for_rule(tables: list[TableMeta], rule: RuleMeta) -> TableMeta:
-    """Gold and silver tables never share a name, so a name resolves uniquely."""
     matches = [t for t in tables if t.table_name == rule.table_name]
     if len(matches) != 1:
         raise MetadataError(f"rule {rule.rule_name}: ambiguous table {rule.table_name}")
@@ -182,8 +175,6 @@ def table_for_rule(tables: list[TableMeta], rule: RuleMeta) -> TableMeta:
 
 
 def gold_contracts(run_id: str) -> list[dict]:
-    """Run contracts for every active gold table, built straight from YAML
-    (used by the Databricks-only 'rebuild gold' job)."""
     tables = load_tables()
     rules = load_rules(tables)
     out = []

@@ -1,13 +1,3 @@
-/* =====================================================================
-   CareSync — Control Framework v2 : stored procedures
-   All ADF <-> control-DB interaction goes through these procedures:
-   no ad-hoc string-built SQL in pipelines, one place to change logic,
-   parameterised (no SQL injection through pipeline expressions).
-   ===================================================================== */
-
-/* ---------------------------------------------------------------------
-   usp_start_pipeline_run — called first by PL_MASTER
-   --------------------------------------------------------------------- */
 CREATE OR ALTER PROCEDURE ctrl.usp_start_pipeline_run
     @run_id        VARCHAR(100),
     @pipeline_name VARCHAR(128),
@@ -25,19 +15,12 @@ BEGIN
 
     SELECT run_id,
            CONVERT(VARCHAR(10), start_time, 23) AS run_date,
-           -- One window end for the whole run: files landing after this instant
-           -- belong to the next run (no race between listing and watermarking).
+
            CONVERT(VARCHAR(33), start_time, 127) + 'Z' AS window_end
     FROM ctrl.pipeline_run WHERE run_id = @run_id;
 END;
 GO
 
-/* ---------------------------------------------------------------------
-   usp_get_tables_to_run — drives the ForEach in each stage.
-   SILVER_TO_GOLD: a gold table is SKIPPED (and audited as such) if any
-   upstream silver table FAILED in this run, so gold never publishes a
-   half-refreshed picture.
-   --------------------------------------------------------------------- */
 CREATE OR ALTER PROCEDURE ctrl.usp_get_tables_to_run
     @run_id        VARCHAR(100),
     @stage         VARCHAR(20),
@@ -83,11 +66,6 @@ BEGIN
 END;
 GO
 
-/* ---------------------------------------------------------------------
-   usp_start_table_run — marks IN_PROGRESS and returns the complete
-   run contract for one table as a single JSON document. Databricks
-   never connects to the control DB; everything it needs is in here.
-   --------------------------------------------------------------------- */
 CREATE OR ALTER PROCEDURE ctrl.usp_start_table_run
     @run_id   VARCHAR(100),
     @table_id INT,
@@ -109,7 +87,6 @@ BEGIN
            @run_date   = CONVERT(VARCHAR(10), start_time, 23)
     FROM ctrl.pipeline_run WHERE run_id = @run_id;
 
-    -- Standalone child-pipeline runs (no master row) still get a window.
     SET @window_end = COALESCE(@window_end, CONVERT(VARCHAR(33), SYSUTCDATETIME(), 127) + 'Z');
     SET @run_date   = COALESCE(@run_date, CONVERT(VARCHAR(10), SYSUTCDATETIME(), 23));
 
@@ -131,12 +108,9 @@ BEGIN
         c.watermark_column,
         @watermark_from AS watermark_from,
         @window_end     AS window_end,
-        -- e.g. neon_postgres/patients/run_date=2026-11-28/run_id=<guid>
+
         CONCAT(c.source_system, '/', c.table_name, '/run_date=', @run_date, '/run_id=', @run_id) AS landing_folder,
-        -- Fully-built extract query for SQL sources (ADF Copy just executes it).
-        -- '>=' (not '>') deliberately re-reads the boundary timestamp: rows committed
-        -- in the same microsecond as the last watermark are never lost, and the
-        -- hash-checked MERGE/SCD2 in silver makes the overlap a no-op.
+
         CASE WHEN c.source_system = 'neon_postgres' THEN
              CONCAT('SELECT * FROM ', c.source_schema_name, '.', c.source_object,
                     CASE WHEN c.watermark_type = 'COLUMN'
@@ -169,17 +143,12 @@ BEGIN
 END;
 GO
 
-/* ---------------------------------------------------------------------
-   usp_end_table_run — records the outcome. On SUCCESS, parses the
-   notebook's JSON result (metrics + DQ outcomes) and advances the
-   watermark monotonically (never backwards, never on failure).
-   --------------------------------------------------------------------- */
 CREATE OR ALTER PROCEDURE ctrl.usp_end_table_run
     @run_id        VARCHAR(100),
     @table_id      INT,
     @stage         VARCHAR(20),
-    @status        VARCHAR(20),            -- SUCCESS | FAILED
-    @result_json   NVARCHAR(MAX) = NULL,   -- dbutils.notebook.exit() payload
+    @status        VARCHAR(20),
+    @result_json   NVARCHAR(MAX) = NULL,
     @error_message NVARCHAR(4000) = NULL
 AS
 BEGIN
@@ -241,10 +210,6 @@ BEGIN
 END;
 GO
 
-/* ---------------------------------------------------------------------
-   usp_end_pipeline_run — closes the run; ADF fails the master pipeline
-   when status <> SUCCESS so monitoring/alerting sees the real outcome.
-   --------------------------------------------------------------------- */
 CREATE OR ALTER PROCEDURE ctrl.usp_end_pipeline_run
     @run_id VARCHAR(100)
 AS
@@ -257,7 +222,6 @@ BEGIN
            @skipped = SUM(CASE WHEN status = 'SKIPPED' THEN 1 ELSE 0 END)
     FROM ctrl.audit_log WHERE adf_run_id = @run_id;
 
-    -- Anything still IN_PROGRESS when the master ends was killed (timeout / cancel).
     UPDATE ctrl.audit_log
        SET status = 'FAILED', end_time = SYSUTCDATETIME(),
            error_message = COALESCE(error_message, 'Run ended while table was IN_PROGRESS')
@@ -279,9 +243,6 @@ BEGIN
 END;
 GO
 
-/* ---------------------------------------------------------------------
-   usp_get_run_summary — feeds the run-report e-mail (Logic App)
-   --------------------------------------------------------------------- */
 CREATE OR ALTER PROCEDURE ctrl.usp_get_run_summary
     @run_id VARCHAR(100)
 AS

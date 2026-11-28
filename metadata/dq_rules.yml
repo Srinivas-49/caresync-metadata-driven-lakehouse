@@ -1,51 +1,24 @@
-# =============================================================================
-# CareSync — data quality rules (metadata-driven)
-#
-# rule_type        params
-#   NOT_NULL         -
-#   ACCEPTED_VALUES  values: [..]
-#   RANGE            min / max (inclusive, either optional)
-#   REGEX            pattern
-#   EXPRESSION       expr: Spark SQL boolean that must be TRUE for a valid row
-#   UNIQUE           (table-level, evaluated after dedupe; gold tables)
-#   ROW_COUNT_MIN    min (table-level)
-#
-# action
-#   QUARANTINE  failing rows go to <catalog>.quarantine.<table>; the rest load
-#   WARN        rows load, failures are counted and reported
-#   FAIL        the table load fails if failing rows exceed threshold_pct
-#
-# Rows whose values cannot be cast to the declared schema_hints type are
-# always quarantined (implicit TYPE_CAST rule).
-# =============================================================================
-
 rules:
-  # ---------------- silver: patients ----------------
   - {table: patients, rule_name: patient_id_not_null, rule_type: NOT_NULL, column: patient_id, action: QUARANTINE}
   - {table: patients, rule_name: gender_valid, rule_type: ACCEPTED_VALUES, column: gender, params: {values: [M, F, O, U]}, action: WARN}
   - {table: patients, rule_name: dob_not_in_future, rule_type: EXPRESSION, column: date_of_birth, params: {expr: "date_of_birth IS NULL OR date_of_birth <= current_date()"}, action: QUARANTINE}
 
-  # ---------------- silver: hospitals / doctors ----------------
   - {table: hospitals, rule_name: hospital_id_not_null, rule_type: NOT_NULL, column: hospital_id, action: QUARANTINE}
   - {table: hospitals, rule_name: bed_count_positive, rule_type: RANGE, column: bed_count, params: {min: 1, max: 5000}, action: WARN}
   - {table: doctors, rule_name: doctor_id_not_null, rule_type: NOT_NULL, column: doctor_id, action: QUARANTINE}
   - {table: doctors, rule_name: phone_format, rule_type: REGEX, column: phone_number, params: {pattern: '^[0-9]{3}-[0-9]{4}$'}, action: WARN}
 
-  # ---------------- silver: lab_results (external partner feed) ----------------
   - {table: lab_results, rule_name: lab_result_id_not_null, rule_type: NOT_NULL, column: lab_result_id, action: QUARANTINE}
   - {table: lab_results, rule_name: patient_id_not_null, rule_type: NOT_NULL, column: patient_id, action: QUARANTINE}
   - {table: lab_results, rule_name: result_status_valid, rule_type: ACCEPTED_VALUES, column: result_status, params: {values: [Normal, Abnormal, Critical]}, action: QUARANTINE}
   - {table: lab_results, rule_name: result_value_non_negative, rule_type: RANGE, column: result_value, params: {min: 0}, action: QUARANTINE}
   - {table: lab_results, rule_name: test_date_not_in_future, rule_type: EXPRESSION, column: test_date, params: {expr: "test_date <= current_date()"}, action: QUARANTINE}
   - {table: lab_results, rule_name: reported_after_test, rule_type: EXPRESSION, column: reported_at, params: {expr: "reported_at IS NULL OR CAST(reported_at AS DATE) >= test_date"}, action: WARN}
-  # Circuit breaker: if a partner sends a mostly-broken file, stop rather than load a sliver of it.
   - {table: lab_results, rule_name: batch_mostly_valid, rule_type: EXPRESSION, column: result_status, params: {expr: "result_status IS NOT NULL"}, action: FAIL, threshold_pct: 50}
 
-  # ---------------- silver: insurance_providers ----------------
   - {table: insurance_providers, rule_name: provider_id_not_null, rule_type: NOT_NULL, column: insurance_provider_id, action: QUARANTINE}
   - {table: insurance_providers, rule_name: email_format, rule_type: REGEX, column: contact_email, params: {pattern: '^[^@\s]+@[^@\s]+\.[^@\s]+$'}, action: WARN}
 
-  # ---------------- gold: contracts on published tables ----------------
   - {table: patient_360, rule_name: pk_unique, rule_type: UNIQUE, column: patient_id, action: FAIL, threshold_pct: 0}
   - {table: patient_360, rule_name: not_empty, rule_type: ROW_COUNT_MIN, params: {min: 1}, action: FAIL}
   - {table: hospital_daily_summary, rule_name: pk_unique, rule_type: UNIQUE, column: "hospital_id,summary_date", action: FAIL, threshold_pct: 0}

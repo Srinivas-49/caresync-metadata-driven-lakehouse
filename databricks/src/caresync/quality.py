@@ -1,14 +1,3 @@
-"""Metadata-driven data quality engine.
-
-Row-level rules (NOT_NULL, ACCEPTED_VALUES, RANGE, REGEX, EXPRESSION) become
-boolean "failed" expressions evaluated in a single pass. Table-level rules
-(UNIQUE, ROW_COUNT_MIN) are evaluated on the whole frame — used as
-contracts on gold tables before they are published (write-audit-publish).
-
-Actions: QUARANTINE (row diverted), WARN (row loads, counted),
-FAIL (whole load fails if failing % > threshold_pct).
-"""
-
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass
@@ -56,7 +45,6 @@ def _lit_list(values) -> str:
 
 
 def failed_condition(rule: DQRule) -> Column:
-    """Expression that is TRUE when a row FAILS the rule."""
     p = rule.params or {}
     col = f"`{rule.column_name}`" if rule.column_name else None
     t = rule.rule_type
@@ -94,10 +82,6 @@ def _result(rule: DQRule, total: int, failed: int) -> RuleResult:
 
 
 def evaluate_rows(df: DataFrame, rules: list[DQRule]) -> tuple[DataFrame, DataFrame, list[dict]]:
-    """Split a batch into (valid, quarantined) and return per-rule results.
-
-    Raises DataQualityError if any FAIL rule exceeds its threshold.
-    """
     row_rules = [r for r in rules if r.rule_type in ROW_RULES]
     flags = {f"_f{i}": failed_condition(r) for i, r in enumerate(row_rules)}
     flagged = df
@@ -138,7 +122,6 @@ def evaluate_rows(df: DataFrame, rules: list[DQRule]) -> tuple[DataFrame, DataFr
 
 
 def evaluate_table(df: DataFrame, rules: list[DQRule]) -> list[dict]:
-    """Contract checks on a complete table (gold). Raises on FAIL breaches."""
     total = df.count()
     results: list[RuleResult] = []
     for rule in rules:

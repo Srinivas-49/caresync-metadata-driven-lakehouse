@@ -1,5 +1,3 @@
-# CI — runs on every pull request and push to main.
-# Nothing here touches Azure: every check runs on the GitHub runner.
 name: ci
 
 on:

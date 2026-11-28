@@ -1,11 +1,3 @@
-"""Run contract between the orchestrator (ADF) and the Databricks jobs.
-
-ADF calls ``ctrl.usp_start_table_run`` which returns one JSON document per
-table (see sql/control/02_procedures.sql). That document is passed verbatim
-to the notebook as the ``config_json`` parameter and parsed here, so the
-notebooks never talk to the control database and can be tested offline.
-"""
-
 from __future__ import annotations
 
 import json
@@ -84,7 +76,6 @@ class TableConfig:
     description: str | None = None
     dq_rules: list[DQRule] = field(default_factory=list)
 
-    # ------------------------------------------------------------------ parse
     @classmethod
     def from_json(cls, payload: str | dict[str, Any]) -> TableConfig:
         d = json.loads(payload) if isinstance(payload, str) else dict(payload)
@@ -119,7 +110,6 @@ class TableConfig:
         cfg.validate()
         return cfg
 
-    # --------------------------------------------------------------- validate
     def validate(self) -> None:
         if self.load_type not in LOAD_TYPES:
             raise ConfigError(f"{self.table_name}: unsupported load_type {self.load_type!r}")

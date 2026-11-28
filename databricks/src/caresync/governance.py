@@ -1,10 +1,3 @@
-"""Unity Catalog governance generated from metadata.
-
-PII columns are declared once in metadata/tables.yml (``pii_columns``);
-this module turns them into column masks, so a new PII column is protected
-by the next deployment without anyone writing a GRANT or ALTER by hand.
-"""
-
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -18,7 +11,7 @@ PII_READERS = "caresync_pii_readers"
 class PiiTable:
     layer: str
     table: str
-    columns: dict[str, str]  # column -> spark type
+    columns: dict[str, str]
 
 
 def bootstrap_statements(catalog: str, landing_location: str | None) -> list[str]:
@@ -35,7 +28,6 @@ def bootstrap_statements(catalog: str, landing_location: str | None) -> list[str
     if landing_location:
         stmts.append(f"CREATE EXTERNAL VOLUME IF NOT EXISTS {catalog}.landing.raw LOCATION '{landing_location}'")
     stmts += [
-        # Masks: members of the PII group see real values, everyone else sees redacted values.
         f"""CREATE OR REPLACE FUNCTION {catalog}.governance.mask_string(v STRING)
             RETURNS STRING
             COMMENT 'PII mask: clear text for {PII_READERS}, redacted otherwise'
@@ -59,7 +51,6 @@ def grant_statements(catalog: str) -> list[str]:
         f"GRANT ALL PRIVILEGES ON SCHEMA {catalog}.gold TO `{ENGINEERS}`",
         f"GRANT ALL PRIVILEGES ON SCHEMA {catalog}.quarantine TO `{ENGINEERS}`",
         f"GRANT READ VOLUME ON VOLUME {catalog}.landing.raw TO `{ENGINEERS}`",
-        # Analysts: gold only. No bronze/silver/quarantine access at all.
         f"GRANT USE SCHEMA ON SCHEMA {catalog}.gold TO `{ANALYSTS}`",
         f"GRANT SELECT ON SCHEMA {catalog}.gold TO `{ANALYSTS}`",
         f"GRANT EXECUTE ON FUNCTION {catalog}.governance.mask_string TO `{ANALYSTS}`",

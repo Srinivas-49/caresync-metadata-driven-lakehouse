@@ -1,0 +1,170 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720" width="1280" height="720" font-family="Segoe UI, Helvetica, Arial, sans-serif">
+  <defs>
+    <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#475569"/>
+    </marker>
+    <marker id="arrRed" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#b91c1c"/>
+    </marker>
+    <linearGradient id="hdr" x1="0" x2="1">
+      <stop offset="0" stop-color="#0f766e"/><stop offset="1" stop-color="#1d4ed8"/>
+    </linearGradient>
+    <filter id="sh" x="-5%" y="-5%" width="110%" height="120%">
+      <feDropShadow dx="0" dy="2" stdDeviation="3" flood-color="#0f172a" flood-opacity="0.12"/>
+    </filter>
+  </defs>
+
+  <rect width="1280" height="720" fill="#f8fafc"/>
+  <rect width="1280" height="64" fill="url(#hdr)"/>
+  <text x="32" y="41" font-size="24" font-weight="700" fill="#fff">CareSync — Metadata-Driven Lakehouse on Azure</text>
+  <text x="1248" y="41" font-size="14" fill="#e0f2fe" text-anchor="end">one generic pipeline · every table defined in YAML</text>
+
+  <!-- ============ SOURCES ============ -->
+  <g filter="url(#sh)">
+    <rect x="24" y="92" width="190" height="390" rx="14" fill="#fff" stroke="#cbd5e1"/>
+  </g>
+  <text x="119" y="120" font-size="15" font-weight="700" fill="#0f172a" text-anchor="middle">SOURCES</text>
+  <rect x="44" y="140" width="150" height="110" rx="10" fill="#eff6ff" stroke="#93c5fd"/>
+  <text x="119" y="168" font-size="14" font-weight="600" fill="#1e3a8a" text-anchor="middle">PostgreSQL</text>
+  <text x="119" y="188" font-size="12" fill="#334155" text-anchor="middle">hospitals · doctors</text>
+  <text x="119" y="204" font-size="12" fill="#334155" text-anchor="middle">patients</text>
+  <text x="119" y="230" font-size="11" fill="#64748b" text-anchor="middle">column watermark</text>
+  <rect x="44" y="270" width="150" height="110" rx="10" fill="#eff6ff" stroke="#93c5fd"/>
+  <text x="119" y="298" font-size="14" font-weight="600" fill="#1e3a8a" text-anchor="middle">Partner files</text>
+  <text x="119" y="318" font-size="12" fill="#334155" text-anchor="middle">lab results · insurers</text>
+  <text x="119" y="334" font-size="12" fill="#334155" text-anchor="middle">CSV on ADLS Gen2</text>
+  <text x="119" y="360" font-size="11" fill="#64748b" text-anchor="middle">file-time window [from, to)</text>
+  <text x="119" y="420" font-size="11" fill="#64748b" text-anchor="middle">synthetic data</text>
+  <text x="119" y="436" font-size="11" fill="#64748b" text-anchor="middle">5 tables · 13k+ rows</text>
+
+  <!-- ============ ORCHESTRATION ============ -->
+  <g filter="url(#sh)">
+    <rect x="244" y="92" width="300" height="390" rx="14" fill="#fff" stroke="#cbd5e1"/>
+  </g>
+  <text x="394" y="120" font-size="15" font-weight="700" fill="#0f172a" text-anchor="middle">ORCHESTRATION</text>
+  <rect x="264" y="138" width="260" height="150" rx="10" fill="#ecfeff" stroke="#67e8f9"/>
+  <text x="394" y="162" font-size="14" font-weight="600" fill="#155e75" text-anchor="middle">Azure Data Factory</text>
+  <text x="280" y="186" font-size="12" fill="#334155">PL_MASTER (concurrency 1)</text>
+  <text x="292" y="204" font-size="12" fill="#334155">→ source → silver (ForEach ×4)</text>
+  <text x="292" y="222" font-size="12" fill="#334155">→ silver → gold (dependency-aware)</text>
+  <text x="292" y="240" font-size="12" fill="#334155">→ close run, compute status</text>
+  <text x="292" y="258" font-size="12" fill="#334155">→ run report e-mail (always)</text>
+  <text x="394" y="280" font-size="11" fill="#64748b" text-anchor="middle">managed identity · no table names in JSON</text>
+
+  <rect x="264" y="308" width="260" height="154" rx="10" fill="#fefce8" stroke="#fde047"/>
+  <text x="394" y="332" font-size="14" font-weight="600" fill="#854d0e" text-anchor="middle">Azure SQL · ctrl schema</text>
+  <text x="280" y="356" font-size="12" fill="#334155">table_config · dq_rule · watermark</text>
+  <text x="280" y="374" font-size="12" fill="#334155">pipeline_run · audit_log · dq_result</text>
+  <text x="280" y="398" font-size="12" font-weight="600" fill="#334155">6 stored procedures = the API</text>
+  <text x="280" y="416" font-size="12" fill="#334155">seeded from metadata/*.yml</text>
+  <text x="280" y="434" font-size="12" fill="#334155">(generated, CI drift-checked)</text>
+  <line x1="394" y1="290" x2="394" y2="306" stroke="#475569" stroke-width="1.6" marker-end="url(#arr)" marker-start="url(#arr)"/>
+
+  <!-- ============ LAKEHOUSE ============ -->
+  <g filter="url(#sh)">
+    <rect x="574" y="92" width="452" height="390" rx="14" fill="#fff" stroke="#cbd5e1"/>
+  </g>
+  <text x="800" y="120" font-size="15" font-weight="700" fill="#0f172a" text-anchor="middle">AZURE DATABRICKS · DELTA LAKE · UNITY CATALOG</text>
+
+  <rect x="594" y="146" width="92" height="96" rx="10" fill="#f1f5f9" stroke="#94a3b8"/>
+  <text x="640" y="176" font-size="13" font-weight="700" fill="#334155" text-anchor="middle">Landing</text>
+  <text x="640" y="196" font-size="11" fill="#475569" text-anchor="middle">UC volume</text>
+  <text x="640" y="212" font-size="11" fill="#475569" text-anchor="middle">run_date=/</text>
+  <text x="640" y="226" font-size="11" fill="#475569" text-anchor="middle">run_id=/</text>
+
+  <rect x="702" y="146" width="92" height="96" rx="10" fill="#fdf0e6" stroke="#c2763a"/>
+  <text x="748" y="176" font-size="13" font-weight="700" fill="#7c3d12" text-anchor="middle">Bronze</text>
+  <text x="748" y="196" font-size="11" fill="#475569" text-anchor="middle">raw, as-is</text>
+  <text x="748" y="212" font-size="11" fill="#475569" text-anchor="middle">replaceWhere</text>
+  <text x="748" y="226" font-size="11" fill="#475569" text-anchor="middle">per batch</text>
+
+  <rect x="810" y="146" width="92" height="96" rx="10" fill="#f1f5f9" stroke="#64748b"/>
+  <text x="856" y="176" font-size="13" font-weight="700" fill="#1e293b" text-anchor="middle">Silver</text>
+  <text x="856" y="196" font-size="11" fill="#475569" text-anchor="middle">typed, deduped</text>
+  <text x="856" y="212" font-size="11" fill="#475569" text-anchor="middle">MERGE / SCD2</text>
+  <text x="856" y="226" font-size="11" fill="#475569" text-anchor="middle">CDF on</text>
+
+  <rect x="918" y="146" width="92" height="96" rx="10" fill="#fef9c3" stroke="#ca8a04"/>
+  <text x="964" y="176" font-size="13" font-weight="700" fill="#713f12" text-anchor="middle">Gold</text>
+  <text x="964" y="196" font-size="11" fill="#475569" text-anchor="middle">3 marts</text>
+  <text x="964" y="212" font-size="11" fill="#475569" text-anchor="middle">write-audit-</text>
+  <text x="964" y="226" font-size="11" fill="#475569" text-anchor="middle">publish</text>
+
+  <line x1="686" y1="194" x2="700" y2="194" stroke="#475569" stroke-width="1.8" marker-end="url(#arr)"/>
+  <line x1="794" y1="194" x2="808" y2="194" stroke="#475569" stroke-width="1.8" marker-end="url(#arr)"/>
+  <line x1="902" y1="194" x2="916" y2="194" stroke="#475569" stroke-width="1.8" marker-end="url(#arr)"/>
+
+  <rect x="740" y="290" width="130" height="58" rx="10" fill="#fef2f2" stroke="#f87171"/>
+  <text x="805" y="314" font-size="13" font-weight="700" fill="#991b1b" text-anchor="middle">Quarantine</text>
+  <text x="805" y="332" font-size="11" fill="#475569" text-anchor="middle">raw row + reasons</text>
+  <path d="M770,242 C770,262 790,270 790,288" fill="none" stroke="#b91c1c" stroke-width="1.6" stroke-dasharray="5 4" marker-end="url(#arrRed)"/>
+
+  <text x="594" y="378" font-size="12" font-weight="700" fill="#0f172a">Per batch, in one generic notebook:</text>
+  <text x="594" y="398" font-size="12" fill="#334155">standardise → type (schema hints) → DQ (quarantine / warn / fail)</text>
+  <text x="594" y="416" font-size="12" fill="#334155">→ dedupe latest per key → SHA-256 row hash → schema contract</text>
+  <text x="594" y="434" font-size="12" fill="#334155">→ FULL · APPEND · MERGE · SCD2 (single atomic Delta MERGE)</text>
+  <text x="594" y="462" font-size="11" fill="#64748b">ephemeral job clusters under a cluster policy · liquid clustering from metadata</text>
+
+  <!-- ============ CONSUMPTION ============ -->
+  <g filter="url(#sh)">
+    <rect x="1056" y="92" width="200" height="390" rx="14" fill="#fff" stroke="#cbd5e1"/>
+  </g>
+  <text x="1156" y="120" font-size="15" font-weight="700" fill="#0f172a" text-anchor="middle">CONSUMPTION</text>
+  <rect x="1076" y="140" width="160" height="80" rx="10" fill="#f5f3ff" stroke="#c4b5fd"/>
+  <text x="1156" y="172" font-size="13" font-weight="600" fill="#5b21b6" text-anchor="middle">Lakeview</text>
+  <text x="1156" y="190" font-size="12" fill="#334155" text-anchor="middle">Clinical Insights</text>
+  <rect x="1076" y="234" width="160" height="80" rx="10" fill="#f5f3ff" stroke="#c4b5fd"/>
+  <text x="1156" y="266" font-size="13" font-weight="600" fill="#5b21b6" text-anchor="middle">Genie</text>
+  <text x="1156" y="284" font-size="12" fill="#334155" text-anchor="middle">natural-language BI</text>
+  <rect x="1076" y="328" width="160" height="80" rx="10" fill="#f0fdf4" stroke="#86efac"/>
+  <text x="1156" y="360" font-size="13" font-weight="600" fill="#166534" text-anchor="middle">Run report</text>
+  <text x="1156" y="378" font-size="12" fill="#334155" text-anchor="middle">Logic App e-mail</text>
+  <text x="1156" y="440" font-size="11" fill="#64748b" text-anchor="middle">analysts: gold only</text>
+  <text x="1156" y="456" font-size="11" fill="#64748b" text-anchor="middle">PII masked by default</text>
+
+  <!-- main flow arrows -->
+  <line x1="214" y1="195" x2="262" y2="195" stroke="#475569" stroke-width="1.8" marker-end="url(#arr)"/>
+  <line x1="214" y1="325" x2="240" y2="325" stroke="#475569" stroke-width="1.8"/>
+  <line x1="240" y1="325" x2="240" y2="200" stroke="#475569" stroke-width="1.8"/>
+  <line x1="524" y1="194" x2="592" y2="194" stroke="#475569" stroke-width="1.8" marker-end="url(#arr)"/>
+  <text x="558" y="184" font-size="10" fill="#475569" text-anchor="middle">copy +</text>
+  <text x="558" y="212" font-size="10" fill="#475569" text-anchor="middle">contract</text>
+  <line x1="1010" y1="194" x2="1074" y2="180" stroke="#475569" stroke-width="1.8" marker-end="url(#arr)"/>
+  <line x1="1010" y1="194" x2="1074" y2="272" stroke="#475569" stroke-width="1.8" marker-end="url(#arr)"/>
+  <path d="M594,440 C560,440 560,400 526,400" fill="none" stroke="#475569" stroke-width="1.6" stroke-dasharray="5 4" marker-end="url(#arr)"/>
+  <text x="545" y="497" font-size="10" fill="#475569" text-anchor="middle">result JSON: metrics · DQ · new watermark</text>
+
+  <!-- ============ PLATFORM BAND ============ -->
+  <g filter="url(#sh)">
+    <rect x="24" y="508" width="1232" height="188" rx="14" fill="#fff" stroke="#cbd5e1"/>
+  </g>
+  <text x="44" y="536" font-size="15" font-weight="700" fill="#0f172a">PLATFORM</text>
+
+  <rect x="44" y="552" width="290" height="128" rx="10" fill="#f8fafc" stroke="#e2e8f0"/>
+  <text x="60" y="576" font-size="13" font-weight="700" fill="#0f766e">Governance &amp; security</text>
+  <text x="60" y="598" font-size="12" fill="#334155">• Managed identity end to end</text>
+  <text x="60" y="616" font-size="12" fill="#334155">• Secrets only in Key Vault</text>
+  <text x="60" y="634" font-size="12" fill="#334155">• UC grants by group</text>
+  <text x="60" y="652" font-size="12" fill="#334155">• PII masks generated from metadata</text>
+
+  <rect x="350" y="552" width="290" height="128" rx="10" fill="#f8fafc" stroke="#e2e8f0"/>
+  <text x="366" y="576" font-size="13" font-weight="700" fill="#0f766e">Reliability</text>
+  <text x="366" y="598" font-size="12" fill="#334155">• Idempotent, retry-safe loads</text>
+  <text x="366" y="616" font-size="12" fill="#334155">• Monotonic watermarks</text>
+  <text x="366" y="634" font-size="12" fill="#334155">• DQ circuit breaker</text>
+  <text x="366" y="652" font-size="12" fill="#334155">• Gold skipped if upstream failed</text>
+
+  <rect x="656" y="552" width="290" height="128" rx="10" fill="#f8fafc" stroke="#e2e8f0"/>
+  <text x="672" y="576" font-size="13" font-weight="700" fill="#0f766e">CI/CD (GitHub Actions + OIDC)</text>
+  <text x="672" y="598" font-size="12" fill="#334155">• Lint · seed drift · 70 tests</text>
+  <text x="672" y="616" font-size="12" fill="#334155">• Microsoft ADF validator + ARM export</text>
+  <text x="672" y="634" font-size="12" fill="#334155">• Databricks Asset Bundles dev → prod</text>
+  <text x="672" y="652" font-size="12" fill="#334155">• Prod gated by approval</text>
+
+  <rect x="962" y="552" width="278" height="128" rx="10" fill="#f8fafc" stroke="#e2e8f0"/>
+  <text x="978" y="576" font-size="13" font-weight="700" fill="#0f766e">Observability</text>
+  <text x="978" y="598" font-size="12" fill="#334155">• Run / table / rule-level audit</text>
+  <text x="978" y="616" font-size="12" fill="#334155">• Freshness &amp; DQ-trend views</text>
+  <text x="978" y="634" font-size="12" fill="#334155">• E-mail on success and failure</text>
+  <text x="978" y="652" font-size="12" fill="#334155">• Runbook with triage queries</text>
+</svg>

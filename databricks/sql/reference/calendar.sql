@@ -1,7 +1,3 @@
--- =====================================================================
--- silver.calendar — standard date dimension 1940-01-01 .. 2030-12-31
--- Built once by the bootstrap job (and by the local harness).
--- =====================================================================
 WITH dates AS (
   SELECT explode(sequence(DATE'1940-01-01', DATE'2030-12-31', INTERVAL 1 DAY)) AS date
 )

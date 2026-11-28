@@ -1,13 +1,3 @@
-"""Run the full CareSync scenario locally (no Azure needed).
-
-    python local/run_e2e.py [--workdir /tmp/caresync-e2e] [--keep]
-
-Run 1  initial load            Postgres seed + first partner files
-Run 2  incremental             run_incremental_load.sql + second partner drop
-Run 3  incremental + bad data  run_incremental_load_round_2.sql + messy lab file
-Run 4  nothing changed         proves idempotency (no new versions, no dupes)
-"""
-
 from __future__ import annotations
 
 import argparse
@@ -17,34 +7,29 @@ import shutil
 import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
-from harness import ROOT, LocalOrchestrator, utcnow  # noqa: E402
+from harness import ROOT, LocalOrchestrator, utcnow
 
 DATA = ROOT / "data" / "sample"
 PG = ROOT / "sql" / "source" / "postgres"
 
 
 def scenario(orc: LocalOrchestrator, verbose: bool = True):
-    """Execute the 4-run scenario and return the reports."""
     reports = []
     t0 = utcnow() - dt.timedelta(minutes=10)
 
-    # ---- run 1: initial
     orc.drop_file(DATA / "initial" / "lab_results_2026_09_14_1329.csv", "lab_results", modified=t0)
     orc.drop_file(DATA / "initial" / "insurance_providers.csv", "insurance_providers", modified=t0)
     reports.append(orc.run_master())
 
-    # ---- run 2: incremental
     orc.pg.run_sql_file(PG / "run_incremental_load.sql")
     orc.drop_file(DATA / "incremental" / "lab_results_2026_09_14_1440.csv", "lab_results")
     orc.drop_file(DATA / "incremental" / "insurance_providers.csv", "insurance_providers")
     reports.append(orc.run_master())
 
-    # ---- run 3: incremental + messy partner file
     orc.pg.run_sql_file(PG / "run_incremental_load_round_2.sql")
     orc.drop_file(DATA / "incremental_round_2" / "lab_results_2026_09_15_0900.csv", "lab_results")
     reports.append(orc.run_master())
 
-    # ---- run 4: no source changes at all
     reports.append(orc.run_master())
 
     if verbose:

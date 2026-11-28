@@ -1,13 +1,4 @@
 # Databricks notebook source
-# MAGIC %md
-# MAGIC # nb_platform_setup — idempotent Unity Catalog setup (run by the bundle on every deploy)
-# MAGIC
-# MAGIC 1. catalog, schemas, landing volume, masking functions
-# MAGIC 2. reference data (`silver.calendar`)
-# MAGIC 3. grants + column masks generated from `pii_columns` in `metadata/tables.yml`
-
-# COMMAND ----------
-
 # MAGIC %run ./_bootstrap_path
 
 # COMMAND ----------

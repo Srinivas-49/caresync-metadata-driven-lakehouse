@@ -1,13 +1,3 @@
-"""End-to-end: Postgres + partner files -> bronze -> silver -> gold, through
-the same control-flow as ADF PL_MASTER, using the production Databricks code.
-
-Runs (shared fixture, executed once):
-  1 initial  2 incremental  3 incremental + messy partner file  4 no changes
-  5 partner sends a mostly-broken file  -> circuit breaker, gold skipped
-  6 broken file removed, fixed file sent -> recovers, watermark catches up
-  7 ADF retry of run 6 with the same run_id -> nothing duplicated
-"""
-
 from __future__ import annotations
 
 import pathlib
@@ -40,7 +30,6 @@ def world(tmp_path_factory, spark):
         "lab_wm": orc.ctrl.watermark("lab_results"),
     }
 
-    # ---- run 5: broken partner file (most rows have no result_status)
     header = ("lab_result_id,patient_id,hospital_id,doctor_id,test_name,test_date,"
               "result_value,result_unit,result_status,reported_at\n")
     broken = work / "lab_results_broken.csv"
@@ -51,7 +40,6 @@ def world(tmp_path_factory, spark):
     reports.append(orc.run_master())
     snap["after_run5_lab_wm"] = orc.ctrl.watermark("lab_results")
 
-    # ---- run 6: ops moves the bad file away, partner re-sends a fixed one (with a new column)
     dropped.unlink()
     fixed = work / "lab_results_fixed.csv"
     fixed.write_text(header.strip() + ",lab_vendor\n" + "".join(
@@ -59,7 +47,6 @@ def world(tmp_path_factory, spark):
     orc.drop_file(fixed, "lab_results")
     reports.append(orc.run_master())
 
-    # ---- run 7: ADF retries run 6 with the same run id
     reports.append(orc.run_master(run_id=reports[-1].run_id))
 
     yield orc, reports, snap
@@ -86,7 +73,7 @@ def test_incremental_merge_touches_only_changes(world):
     s = by_table(reports[1])
     assert (s["hospitals"]["rows_inserted"], s["hospitals"]["rows_updated"]) == (1, 1)
     assert (s["doctors"]["rows_inserted"], s["doctors"]["rows_updated"]) == (2, 1)
-    assert s["insurance_providers"]["rows_inserted"] == 30        # FULL snapshot replace
+    assert s["insurance_providers"]["rows_inserted"] == 30
     assert s["lab_results"]["rows_inserted"] == 20
 
 
@@ -95,7 +82,7 @@ def test_patients_scd2_history(world):
     p = orc.table("silver", "patients")
     assert p.where("is_current").groupBy("patient_id").count().where("count > 1").count() == 0
     history = p.where("patient_id IN (1, 2500, 2, 3500)").groupBy("patient_id").count().collect()
-    assert all(r["count"] == 2 for r in history)                 # each updated once -> 2 versions
+    assert all(r["count"] == 2 for r in history)
     expired = p.where("NOT is_current").collect()
     assert all(r["effective_to"] is not None for r in expired)
 
@@ -105,12 +92,12 @@ def test_messy_feed_is_deduped_corrected_and_quarantined(world):
     s = by_table(reports[2])["lab_results"]
     assert s["rows_read"] == 11
     assert s["rows_quarantined"] == 5
-    assert s["rows_updated"] == 1                                 # 8240 corrected in place
+    assert s["rows_updated"] == 1
     labs = orc.table("silver", "lab_results")
     assert labs.where("lab_result_id = 8240").count() == 1
     assert float(labs.where("lab_result_id = 8240").first()["result_value"]) == 181.5
-    assert float(labs.where("lab_result_id = 8250").first()["result_value"]) == 4.2   # latest wins
-    assert float(labs.where("lab_result_id = 8257").first()["result_value"]) == 7.4   # trimmed
+    assert float(labs.where("lab_result_id = 8250").first()["result_value"]) == 4.2
+    assert float(labs.where("lab_result_id = 8257").first()["result_value"]) == 7.4
     q = {r["_raw"]: r["_dq_failures"] for r in orc.table("quarantine", "lab_results").collect()}
     reasons = sorted(x for v in q.values() for x in v)
     assert reasons == sorted(["patient_id_not_null", "result_status_valid", "type_cast:result_value",
@@ -151,9 +138,9 @@ def test_circuit_breaker_fails_table_and_skips_dependent_gold(world):
     assert s["lab_results"]["status"] == "FAILED"
     assert "batch_mostly_valid" in s["lab_results"]["error_message"]
     gold = by_table(run5, "SILVER_TO_GOLD")
-    assert {g["status"] for g in gold.values()} == {"SKIPPED"}    # all gold depends on lab_results
-    assert snap["after_run5_lab_wm"] == snap["after_run4"]["lab_wm"]   # watermark held
-    assert s["patients"]["status"] == "SUCCESS"                   # other tables unaffected
+    assert {g["status"] for g in gold.values()} == {"SKIPPED"}
+    assert snap["after_run5_lab_wm"] == snap["after_run4"]["lab_wm"]
+    assert s["patients"]["status"] == "SUCCESS"
 
 
 def test_recovery_and_schema_evolution(world):
@@ -163,7 +150,7 @@ def test_recovery_and_schema_evolution(world):
     s = by_table(run6)["lab_results"]
     assert s["rows_inserted"] == 10
     labs = orc.table("silver", "lab_results")
-    assert "lab_vendor" in labs.columns                           # approved evolution
+    assert "lab_vendor" in labs.columns
     assert labs.where("lab_vendor = 'QuestLabs'").count() == 10
     assert labs.where("lab_result_id < 9000 AND lab_vendor IS NOT NULL").count() == 0
 
@@ -173,7 +160,7 @@ def test_adf_retry_with_same_run_id_duplicates_nothing(world):
     run6, run7 = reports[5], reports[6]
     assert run7.run_id == run6.run_id and run7.status == "SUCCESS"
     bronze = orc.table("bronze", "lab_results").where(F.col("_batch_id") == run6.run_id)
-    assert bronze.count() == 10                                   # replaceWhere, not appended twice
+    assert bronze.count() == 10
     assert orc.table("silver", "lab_results").where("lab_result_id >= 9000").count() == 10
     attempts = orc.ctrl.q("SELECT attempt FROM audit_log WHERE adf_run_id=? AND stage='SOURCE_TO_SILVER'",
                           run6.run_id)

@@ -1,9 +1,3 @@
-/* =====================================================================
-   GENERATED FILE — DO NOT EDIT.
-   Source: metadata/tables.yml, metadata/dq_rules.yml
-   Regenerate with: python tools/generate_seed.py
-   Idempotent upsert of pipeline metadata (8 tables, 21 DQ rules).
-   ===================================================================== */
 SET NOCOUNT ON;
 SET XACT_ABORT ON;
 BEGIN TRANSACTION;

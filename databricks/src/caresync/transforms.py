@@ -1,5 +1,3 @@
-"""Pure Spark transformations shared by every table (unit-tested locally)."""
-
 from __future__ import annotations
 
 import pathlib
@@ -9,7 +7,6 @@ from pyspark.sql import Column, DataFrame, SparkSession, Window
 from pyspark.sql import functions as F
 from pyspark.sql.types import StringType
 
-# Framework-owned columns. Source columns must not start with "_".
 BRONZE_META = ["_batch_id", "_source_file", "_ingested_at", "_ingest_seq"]
 SILVER_META = ["_row_hash", "_batch_id", "_source_file", "_inserted_at", "_updated_at"]
 SCD2_COLS = ["effective_from", "effective_to", "is_current"]
@@ -22,17 +19,8 @@ def business_columns(df: DataFrame) -> list[str]:
     return [c for c in df.columns if not c.startswith("_") and c not in reserved]
 
 
-# --------------------------------------------------------------------------- landing
 def read_landing(spark: SparkSession, path: str, file_format: str | None) -> DataFrame | None:
-    """Read one landing batch folder. Returns None when nothing landed.
-
-    CSV is read with every column as STRING (no inferSchema): bronze keeps the
-    data exactly as delivered and typing happens explicitly in silver via the
-    table's ``schema_hints``, where bad values are caught and quarantined.
-    """
     fmt = (file_format or "parquet").lower()
-    # Unity Catalog Volumes (/Volumes/...) and local paths are POSIX-visible:
-    # check cheaply first instead of letting Spark throw on an empty batch.
     if not path.startswith(("abfss:", "s3:", "gs:", "dbfs:")):
         folder = pathlib.Path(path)
         if not folder.is_dir() or not any(p.is_file() and not p.name.startswith((".", "_"))
@@ -67,9 +55,7 @@ def to_bronze(df: DataFrame, batch_id: str, ingested_at) -> DataFrame:
               .withColumn("_ingest_seq", F.monotonically_increasing_id()))
 
 
-# --------------------------------------------------------------------------- typing
 def standardize_strings(df: DataFrame) -> DataFrame:
-    """Trim string columns and turn empty strings into NULL."""
     out = df
     for f in df.schema.fields:
         if isinstance(f.dataType, StringType) and not f.name.startswith("_"):
@@ -79,15 +65,6 @@ def standardize_strings(df: DataFrame) -> DataFrame:
 
 
 def apply_schema_hints(df: DataFrame, hints: dict[str, str]) -> tuple[DataFrame, list[str]]:
-    """Cast columns to their declared types with try_cast.
-
-    Adds ``_raw`` (the row as delivered, JSON) and ``_cast_failures``
-    (names of columns whose non-null value could not be cast).
-    Returns the frame and the hinted columns that are missing from the batch.
-    """
-    # Everything is computed in ONE projection over the original columns.
-    # (Chaining withColumn(c, cast(c)) and then checking c afterwards would
-    # compare the already-cast value and silently miss every cast failure.)
     cols = business_columns(df)
     missing = [c for c in hints if c not in df.columns]
     failures: list[Column] = []
@@ -106,10 +83,7 @@ def apply_schema_hints(df: DataFrame, hints: dict[str, str]) -> tuple[DataFrame,
     return out, missing
 
 
-# --------------------------------------------------------------------------- dedupe / hash
 def dedupe_latest(df: DataFrame, keys: list[str], order_by: str | None) -> DataFrame:
-    """Keep exactly one row per business key: the latest by ``order_by``,
-    ties broken by delivery order (later file / later line wins)."""
     if not keys:
         return df
     order = []
@@ -124,7 +98,6 @@ def dedupe_latest(df: DataFrame, keys: list[str], order_by: str | None) -> DataF
 
 
 def row_hash_expr(columns: list[str]) -> Column:
-    """Stable SHA-256 over business columns; NULL-safe and order-fixed."""
     parts = [F.coalesce(F.col(f"`{c}`").cast("string"), F.lit("∅")) for c in sorted(columns)]
     return F.sha2(F.concat_ws("␟", *parts), 256)
 

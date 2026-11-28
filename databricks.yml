@@ -1,16 +1,3 @@
-# =============================================================================
-# Databricks Asset Bundle — CareSync lakehouse
-#
-#   databricks bundle validate -t dev
-#   databricks bundle deploy   -t dev        # every merge to main (CI/CD)
-#   databricks bundle deploy   -t prod       # on release tag, after approval
-#   databricks bundle run caresync_platform_setup -t dev
-#
-# ADF calls the deployed notebooks at:
-#   ${workspace.file_path}/databricks/notebooks/nb_source_to_silver
-#   ${workspace.file_path}/databricks/notebooks/nb_silver_to_gold
-# (the ADF global parameter `databricks_notebook_root` points there per env).
-# =============================================================================
 bundle:
   name: caresync
 
