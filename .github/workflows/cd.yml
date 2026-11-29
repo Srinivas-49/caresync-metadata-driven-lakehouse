@@ -21,6 +21,7 @@ concurrency:
 
 jobs:
   resolve:
+    if: ${{ vars.AZURE_CLIENT_ID != '' }}
     runs-on: ubuntu-latest
     outputs:
       env: ${{ steps.pick.outputs.env }}

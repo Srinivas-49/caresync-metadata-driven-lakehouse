@@ -170,3 +170,22 @@ def test_no_secrets_or_personal_data_in_git():
     assert "accessToken" not in blob, "Databricks PAT reference — use MSI"
     assert "existingClusterId" not in blob, "all-purpose cluster — use job clusters"
     assert not re.search(r"[\w.+-]+@gmail\.com", blob)
+
+
+def expressions(obj):
+    if isinstance(obj, dict):
+        if obj.get("type") == "Expression" and isinstance(obj.get("value"), str):
+            yield obj["value"]
+        for v in obj.values():
+            yield from expressions(v)
+    elif isinstance(obj, list):
+        for v in obj:
+            yield from expressions(v)
+
+
+@pytest.mark.parametrize("name", PIPELINES)
+def test_expressions_have_no_nested_at_sign(name):
+    for expr in expressions(PIPELINES[name]):
+        if expr.startswith("@") and not expr.startswith("@{"):
+            nested = re.search(r"@(activity|pipeline|item|variables|dataset|concat|coalesce|string)\(", expr[1:])
+            assert not nested, f"{name}: nested '@' inside expression: {expr[:100]}"

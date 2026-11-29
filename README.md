@@ -8,7 +8,7 @@ One generic pipeline · every table defined as metadata · no table-specific cod
 
 [![CI](https://github.com/Srinivas-49/caresync-metadata-driven-lakehouse/actions/workflows/ci.yml/badge.svg)](https://github.com/Srinivas-49/caresync-metadata-driven-lakehouse/actions/workflows/ci.yml)
 [![CD](https://github.com/Srinivas-49/caresync-metadata-driven-lakehouse/actions/workflows/cd.yml/badge.svg)](https://github.com/Srinivas-49/caresync-metadata-driven-lakehouse/actions/workflows/cd.yml)
-![Tests](https://img.shields.io/badge/tests-70%20passing-2ea44f)
+![Tests](https://img.shields.io/badge/tests-75%20passing-2ea44f)
 ![Python](https://img.shields.io/badge/python-3.11-3776AB?logo=python&logoColor=white)
 ![License](https://img.shields.io/badge/license-MIT-blue)
 
@@ -29,7 +29,7 @@ One generic pipeline · every table defined as metadata · no table-specific cod
 <td align="center"><b>3</b><br/><sub>gold marts<br/>contract-checked</sub></td>
 <td align="center"><b>4</b><br/><sub>load strategies<br/>FULL · APPEND · MERGE · SCD2</sub></td>
 <td align="center"><b>7</b><br/><sub>data-quality rule types<br/>quarantine · warn · fail</sub></td>
-<td align="center"><b>70</b><br/><sub>automated tests<br/>unit + end-to-end</sub></td>
+<td align="center"><b>75</b><br/><sub>automated tests<br/>unit + end-to-end</sub></td>
 <td align="center"><b>500K</b><br/><sub>row MERGE benchmark<br/>replay writes 0 rows</sub></td>
 <td align="center"><b>0</b><br/><sub>secrets in source control<br/>managed identity</sub></td>
 </tr>
@@ -278,7 +278,7 @@ same control flow as `PL_MASTER`.
 
 | Suite | Tests | Coverage |
 |---|---:|---|
-| `tests/unit` | 57 | Run contract, transforms, DQ engine, MERGE/SCD2 loaders, schema contracts, metadata, governance SQL, ADF static validation |
+| `tests/unit` | 62 | Run contract, transforms, DQ engine, MERGE/SCD2 loaders, schema contracts, metadata, governance SQL, ADF static validation |
 | `tests/integration` | 13 | Seven-run end-to-end scenario: PostgreSQL to landing, bronze, silver, quarantine and gold |
 
 Local and CI runs write real Delta tables through delta-rs behind the same `TableStore`

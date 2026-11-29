@@ -214,7 +214,7 @@
 							"userProperties": [],
 							"typeProperties": {
 								"message": {
-									"value": "@concat('No copy route for source_system ', @activity('Start Table Run').output.firstRow.source_system)",
+									"value": "@concat('No copy route for source_system ', activity('Start Table Run').output.firstRow.source_system)",
 									"type": "Expression"
 								},
 								"errorCode": "400"

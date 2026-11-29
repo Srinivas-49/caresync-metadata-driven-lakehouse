@@ -32,4 +32,4 @@ plus local SQL scripts. v2 merges them into one repo and fixes the issues below.
 Metadata-as-code with CI drift check · JSON run contract · SCD2 patients · hash-based change
 detection · DQ engine with quarantine/warn/fail · schema contracts and evolution · dependency-aware
 gold · write-audit-publish gold · PII column masks from metadata · Asset Bundles · GitHub Actions
-CI/CD with OIDC · 57 unit tests + 7-run integration scenario · runbook and ADRs.
+CI/CD with OIDC · 62 unit tests + 7-run integration scenario · runbook and ADRs.
