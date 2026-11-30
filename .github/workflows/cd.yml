@@ -20,7 +20,28 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  package:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.11" }
+      - run: pip install pyyaml
+      - name: Verify control-DB seed matches metadata
+        run: python tools/generate_seed.py --check
+      - name: Assemble versioned release package
+        run: |
+          mkdir -p dist
+          tar -czf "dist/caresync-${GITHUB_SHA::7}.tar.gz" databricks.yml databricks metadata sql adf tools/metadata.py
+          sha256sum dist/*.tar.gz | tee dist/SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: caresync-release-${{ github.sha }}
+          path: dist/
+          retention-days: 30
+
   resolve:
+    needs: package
     if: ${{ vars.AZURE_CLIENT_ID != '' }}
     runs-on: ubuntu-latest
     outputs:

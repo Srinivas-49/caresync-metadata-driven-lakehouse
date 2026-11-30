@@ -37,20 +37,47 @@ One generic pipeline · every table defined as metadata · no table-specific cod
 
 ## Contents
 
-1. [Overview](#overview)
-2. [Architecture](#architecture)
-3. [Table load lifecycle](#table-load-lifecycle)
-4. [Core capabilities](#core-capabilities)
-5. [Reliability guarantees](#reliability-guarantees)
-6. [Verification](#verification)
-7. [Performance and scale](#performance-and-scale)
-8. [CI/CD](#cicd)
-9. [Data model](#data-model)
-10. [Getting started](#getting-started)
-11. [Repository structure](#repository-structure)
-12. [Architecture decisions](#architecture-decisions)
-13. [Release notes](#release-notes)
-14. [Roadmap](#roadmap)
+1. [Executive summary](#executive-summary)
+2. [Overview](#overview)
+3. [Architecture](#architecture)
+4. [Table load lifecycle](#table-load-lifecycle)
+5. [Core capabilities](#core-capabilities)
+6. [Correctness guarantees](#correctness-guarantees)
+7. [Reliability guarantees](#reliability-guarantees)
+8. [Verification](#verification)
+9. [Performance and scale](#performance-and-scale)
+10. [Observability and operations](#observability-and-operations)
+11. [Security and governance](#security-and-governance)
+12. [CI/CD and environments](#cicd)
+13. [Data model](#data-model)
+14. [Getting started](#getting-started)
+15. [Repository structure](#repository-structure)
+16. [Architecture decisions](#architecture-decisions)
+17. [Release notes](#release-notes)
+18. [Roadmap](#roadmap)
+
+---
+
+## Executive summary
+
+| | |
+|---|---|
+| **Problem** | A hospital network needs one trusted view of patients, clinicians, facilities, lab results and insurers. The data comes from an internal PostgreSQL system and from partner CSV drops that arrive late, are re-sent with corrections, contain duplicates and invalid values, and change schema without notice. Building one pipeline per table makes every new source a project and every defect a pattern to fix N times. |
+| **Solution** | A **metadata-driven lakehouse framework**. Tables, load strategy, watermarks, keys, data-quality rules, schema policy and PII classification are declared once in YAML. **One** orchestration pipeline (Azure Data Factory) and **one** transformation entry point (Databricks) load every table through tested generic loaders (FULL, APPEND, hash-checked MERGE, single-statement SCD2) into Delta Lake on Unity Catalog. |
+| **Outcome** | A new table is onboarded with **one metadata entry and a pull request**, with no new pipeline or notebook. Replays write **0 rows**. Broken partner files are stopped by a circuit breaker **without touching Silver or publishing partial Gold**. The framework is covered by **75 automated tests**, including a seven-run end-to-end scenario on real PostgreSQL and real Delta tables. |
+
+### Capability map
+
+| Area | What is implemented |
+|---|---|
+| **Metadata as code** | YAML → validated → compiled into an idempotent T-SQL seed; CI drift check; tables are deactivated, never deleted |
+| **Control plane** | `ctrl` schema on Azure SQL with a six-procedure API, a JSON run contract between ADF and Databricks, run/table/rule audit, forward-only watermarks |
+| **Ingestion** | PostgreSQL watermark queries, partner files by modified-time window with a half-open `[from, to)` interval, batch-scoped landing paths |
+| **Processing** | Standardise → type → validate → dedupe → hash → schema contract → FULL / APPEND / MERGE / SCD2, with `replaceWhere` Bronze writes per batch |
+| **Data quality** | 7 rule types plus type-cast validation; QUARANTINE / WARN / FAIL actions; threshold circuit breaker; the same engine as the Gold publish contract |
+| **Serving** | Dependency-aware Gold with write-audit-publish, a Lakeview dashboard and Genie |
+| **Governance** | Unity Catalog catalog per environment, group grants, PII column masks generated from metadata, no secrets in Git |
+| **Delivery** | Databricks Asset Bundle (dev/prod), ADF ARM deployment with trigger stop/start, GitHub Actions with OIDC, a versioned release package |
 
 ---
 
@@ -244,6 +271,22 @@ Full specification: [docs/control-framework.md](docs/control-framework.md)
 
 ---
 
+## Correctness guarantees
+
+These invariants are enforced by the framework and asserted by the test suite and the benchmark.
+
+| # | Invariant | Mechanism | Evidence |
+|---|---|---|---|
+| I1 | **Re-running a batch never duplicates data** | Bronze written with `replaceWhere` on `_batch_id`; Silver through keyed MERGE | Integration run 7 (retry with the same run id) |
+| I2 | **Replaying already-loaded data writes nothing** | SHA-256 row hash: MERGE updates only rows whose content changed; SCD2 opens no version for unchanged rows | Benchmark replay: 0 rows written (75,267-row MERGE replay; 5,000-row SCD2 replay) |
+| I3 | **No data is skipped between runs** | Watermark advances only on success, forward only; inclusive boundary plus hash-checked MERGE; one window end per run | Integration runs 2–5 |
+| I4 | **One row per business key in Silver** | In-batch dedupe by `dedupe_order_by`, then keyed MERGE | Benchmark: Silver row count = distinct business keys (524,806) |
+| I5 | **Exactly one current SCD2 version per key** | Single atomic staged-updates MERGE ([ADR-002](docs/adr/002-scd2-single-merge.md)) | Benchmark: 0 keys with more than one current row |
+| I6 | **Invalid rows are never silently dropped** | Row-level quarantine with reasons, per-rule results in `ctrl.dq_result` | Integration run 3: 5 rows quarantined with reasons |
+| I7 | **Consumers never see a half-refreshed or contract-violating Gold** | Upstream failure → dependent Gold skipped; contract checked before overwrite | Integration run 5; Gold contract tests |
+
+---
+
 ## Reliability guarantees
 
 | Scenario | Behaviour |
@@ -305,6 +348,31 @@ They are not a forecast of Databricks cluster throughput, which scales with clus
 
 ---
 
+## Observability and operations
+
+| Signal | Where | Use |
+|---|---|---|
+| Run report e-mail | Logic App, sent after **every** run (`<ENV> \| SUCCESS/PARTIAL/FAILED \| CARESYNC \| PL_MASTER`) | Morning check without opening a portal |
+| Latest status per table | `ctrl.vw_table_latest_status` | Which tables failed or were skipped, and why |
+| Run history | `ctrl.vw_pipeline_run_history` | Duration and outcome trends per run |
+| Data-quality trend | `ctrl.vw_dq_trend`, `ctrl.dq_result` | Partner data quality over time, per rule |
+| Run drill-down | `EXEC ctrl.usp_get_run_summary @run_id` | Full audit of one run: tables, rows, rules, errors |
+| Quarantined rows | `quarantine.<table>` | Rejected records with reasons, shareable with the partner |
+
+The [operations runbook](docs/runbook.md) maps each failure signature (circuit breaker, schema drift, skipped Gold, contract violation, stuck runs, backfills) to a safe recovery action. Reruns are always safe because of invariants I1–I3.
+
+---
+
+## Security and governance
+
+- **No secrets in source control.** ADF uses its system-assigned managed identity for Azure SQL, ADLS, Key Vault and Databricks. The source credentials and the alert endpoint are read from Key Vault at run time.
+- **Environment isolation.** One Unity Catalog catalog per environment (`adb_caresync_dev`, `adb_caresync`), schemas per layer, and a governed landing volume on an external location.
+- **Least privilege.** Analysts are granted the Gold schema only. Production bundle jobs run as a service principal, and job clusters are constrained by a cluster policy (single-user mode, fixed runtime and node types).
+- **PII by declaration.** Columns listed in `pii_columns` are compiled into Unity Catalog column masks at deployment. `caresync_pii_readers` see clear values; everyone else sees redacted strings and year-only dates.
+- **Keyless delivery.** CI/CD authenticates through GitHub OIDC federated to Entra ID, so no long-lived tokens are stored in GitHub.
+
+---
+
 ## CI/CD
 
 ```mermaid
@@ -314,14 +382,24 @@ flowchart LR
     U --> I[Integration tests<br/>PostgreSQL, Spark, Delta]
     PR --> V[ADF validation<br/>and ARM export]
     PR --> BV[Bundle validation]
-    M([Merge to main]) --> D1[Dev: control DB,<br/>bundle deploy, UC setup]
-    T([Release tag]) --> AP{{Production approval}}
+    M([Merge to main]) --> P[Package<br/>versioned release + checksums]
+    P --> D1[Dev: control DB,<br/>bundle deploy, UC setup]
+    T([Release tag]) --> P2[Package] --> AP{{Production approval}}
     AP --> D2[Prod: control DB, bundle,<br/>ADF ARM with trigger stop/start]
     style AP fill:#fef9c3,stroke:#ca8a04
 ```
 
-- Authentication through GitHub OIDC federated credentials; no secrets stored in GitHub.
-- The development factory is Git-integrated; production is deployed from the exported ARM template with environment parameters.
+| | **dev** | **prod** |
+|---|---|---|
+| Unity Catalog | `adb_caresync_dev` | `adb_caresync` |
+| Data Factory | Git-integrated authoring factory | Deployed from the exported ARM template |
+| Asset Bundle | `development` mode (per-user) | `production` mode, runs as a service principal |
+| Schedule | manual | `TGR_CARESYNC_DAILY`, 05:00 UK time |
+| Promotion | on merge to `main` | on release tag, after required-reviewer approval |
+
+- Every push produces a **versioned release package** (bundle, metadata, control-DB SQL, ADF resources) with SHA-256 checksums, after verifying that the control-database seed matches the metadata.
+- Deployment stages run when the target environment's Azure variables are configured. Authentication is GitHub OIDC federated to Entra ID; no secrets are stored in GitHub.
+- The development factory is Git-integrated; production is deployed from the exported ARM template with environment parameters, stopping and restarting triggers around the deployment.
 - All deployment steps are idempotent: control-database scripts, metadata seed and Unity Catalog setup.
 
 Details: [docs/deployment.md](docs/deployment.md)
