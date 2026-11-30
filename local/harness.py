@@ -34,11 +34,11 @@ def parse_ts(value: str) -> dt.datetime:
 def local_spark():
     from pyspark.sql import SparkSession
 
-    return (SparkSession.builder.master("local[2]")
+    return (SparkSession.builder.master(os.environ.get("CARESYNC_SPARK_MASTER", "local[2]"))
             .appName("caresync-local")
             .config("spark.ui.enabled", "false")
             .config("spark.sql.session.timeZone", "UTC")
-            .config("spark.sql.shuffle.partitions", "4")
+            .config("spark.sql.shuffle.partitions", os.environ.get("CARESYNC_SHUFFLE_PARTITIONS", "4"))
             .config("spark.sql.ansi.enabled", "true")
             .config("spark.driver.memory", os.environ.get("CARESYNC_DRIVER_MEMORY", "2g"))
             .config("spark.driver.maxResultSize", "0")

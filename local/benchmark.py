@@ -273,7 +273,10 @@ def render(results: dict) -> str:
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--sizes", default="100000,500000,1000000")
+    ap.add_argument("--skip-scenario", action="store_true", help="skip the PostgreSQL-backed PL_MASTER scenario")
+    ap.add_argument("--out-json", default=None, help="write results here instead of docs/benchmarks.json")
     args = ap.parse_args()
+    out_json = pathlib.Path(args.out_json) if args.out_json else OUT_JSON
     sizes = [int(s) for s in args.sizes.split(",")]
     spark = local_spark()
     spark.sparkContext.setLogLevel("ERROR")
@@ -287,15 +290,20 @@ def main() -> int:
             print(f"patients {n // 5:,} ...", flush=True)
             results["patients"].append(bench_patients(spark, n // 5, root / "pat"))
             print(json.dumps(results["patients"][-1]), flush=True)
+            out_json.write_text(json.dumps(results, indent=2))
         finally:
             shutil.rmtree(root, ignore_errors=True)
-    root = pathlib.Path(tempfile.mkdtemp(prefix="bench-scn-"))
-    try:
-        print("scenario ...", flush=True)
-        results["scenario"] = bench_scenario(spark, root)
-    finally:
-        shutil.rmtree(root, ignore_errors=True)
-    OUT_JSON.write_text(json.dumps(results, indent=2))
+    if not args.skip_scenario:
+        root = pathlib.Path(tempfile.mkdtemp(prefix="bench-scn-"))
+        try:
+            print("scenario ...", flush=True)
+            results["scenario"] = bench_scenario(spark, root)
+        finally:
+            shutil.rmtree(root, ignore_errors=True)
+    out_json.write_text(json.dumps(results, indent=2))
+    if args.out_json:
+        print(json.dumps(results, indent=2))
+        return 0
     OUT_MD.write_text(render(results))
     print(OUT_MD.read_text())
     return 0
