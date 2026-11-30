@@ -30,7 +30,7 @@ One generic pipeline · every table defined as metadata · no table-specific cod
 <td align="center"><b>4</b><br/><sub>load strategies<br/>FULL · APPEND · MERGE · SCD2</sub></td>
 <td align="center"><b>7</b><br/><sub>data-quality rule types<br/>quarantine · warn · fail</sub></td>
 <td align="center"><b>85</b><br/><sub>automated tests<br/>unit + end-to-end</sub></td>
-<td align="center"><b>500K</b><br/><sub>row MERGE benchmark<br/>replay writes 0 rows</sub></td>
+<td align="center"><b>1M</b><br/><sub>row MERGE at 77K rows/s<br/>replay writes 0 rows</sub></td>
 <td align="center"><b>7</b><br/><sub>Databricks jobs as code<br/>load · ops · governance</sub></td>
 <td align="center"><b>0</b><br/><sub>secrets in source control<br/>managed identity</sub></td>
 </tr>
@@ -281,9 +281,9 @@ These invariants are enforced by the framework and asserted by the test suite an
 | # | Invariant | Mechanism | Evidence |
 |---|---|---|---|
 | I1 | **Re-running a batch never duplicates data** | Bronze written with `replaceWhere` on `_batch_id`; Silver through keyed MERGE | Integration run 7 (retry with the same run id) |
-| I2 | **Replaying already-loaded data writes nothing** | SHA-256 row hash: MERGE updates only rows whose content changed; SCD2 opens no version for unchanged rows | Benchmark replay: 0 rows written (75,267-row MERGE replay; 5,000-row SCD2 replay) |
+| I2 | **Replaying already-loaded data writes nothing** | SHA-256 row hash: MERGE updates only rows whose content changed; SCD2 opens no version for unchanged rows | Benchmark replay: 0 rows written (150,519-row MERGE replay; 10,000-row SCD2 replay) |
 | I3 | **No data is skipped between runs** | Watermark advances only on success, forward only; inclusive boundary plus hash-checked MERGE; one window end per run | Integration runs 2–5 |
-| I4 | **One row per business key in Silver** | In-batch dedupe by `dedupe_order_by`, then keyed MERGE | Benchmark: Silver row count = distinct business keys (524,806) |
+| I4 | **One row per business key in Silver** | In-batch dedupe by `dedupe_order_by`, then keyed MERGE | Benchmark: Silver row count = distinct business keys (1,049,602) |
 | I5 | **Exactly one current SCD2 version per key** | Single atomic staged-updates MERGE ([ADR-002](docs/adr/002-scd2-single-merge.md)) | Benchmark: 0 keys with more than one current row |
 | I6 | **Invalid rows are never silently dropped** | Row-level quarantine with reasons, per-rule results in `ctrl.dq_result` | Integration run 3: 5 rows quarantined with reasons |
 | I7 | **Consumers never see a half-refreshed or contract-violating Gold** | Upstream failure → dependent Gold skipped; contract checked before overwrite | Integration run 5; Gold contract tests |
@@ -334,32 +334,21 @@ interface used on Databricks; see [ADR-003](docs/adr/003-local-testing-with-delt
 
 ## Performance and scale
 
-Measured with `local/benchmark.py` (run 2026-11-30) on a 2 vCPU / 7.8 GB machine running Spark 4.0.1 in local mode with delta-rs. Full results: [docs/benchmarks.md](docs/benchmarks.md) and [docs/benchmarks.json](docs/benchmarks.json).
+Measured with `local/benchmark.py` on an **Apple M4 (10 cores, 16 GB RAM)**, Spark 4.0.1 `local[*]` with delta-rs, on synthetic, deterministic data with injected defects. Raw results: [docs/benchmarks_m4.json](docs/benchmarks_m4.json). A baseline on a 2 vCPU machine is in [docs/benchmarks.md](docs/benchmarks.md).
 
 | Workload | Volume | Result |
 |---|---:|---|
-| Initial load, partner CSV to Silver (MERGE) | 500,000 rows | 23.2 s, about **21,600 rows/s**, including typing, validation, hashing and dedupe |
-| Incremental batch: 10% corrections, 5% new, 1% invalid, duplicates | 75,267 rows | 9.5 s: **49,621 updated, 24,806 inserted, 573 quarantined, 267 duplicates removed** |
-| Replay of the same batch | 75,267 rows | 9.5 s: **0 rows written** |
-| Silver integrity after both batches | 524,806 rows | Row count = distinct business keys |
-| SCD Type 2, 5% of records changed | 100,000 patients | 3.7 s: **5,000 versions expired, 5,000 created**; **0 keys** with more than one current row |
-| SCD Type 2 replay | 5,000 rows | **0 rows written** |
-| Full orchestration flow (5 Silver + 3 Gold tables per run) | 4 runs | 41.7 s in total; 7.8 s for a run with no source changes |
+| Initial load, partner CSV to Silver (MERGE) | **1,000,000 rows** | 12.96 s, about **77,200 rows/s**, including typing, validation, hashing and dedupe |
+| Incremental batch: 10% corrections, 5% new, 1% invalid, duplicates | 150,519 rows | 6.24 s: **99,220 updated, 49,602 inserted, 1,180 quarantined, 517 duplicates removed** |
+| Replay of the same batch | 150,519 rows | **0 rows written** |
+| Silver integrity after both batches | 1,049,602 rows | Row count = distinct business keys |
+| SCD Type 2, 5% of records changed | 200,000 patients | 1.49 s: **10,000 versions expired, 10,000 created**; **0 keys** with more than one current row |
+| SCD Type 2 replay | 10,000 rows | **0 rows written** |
+| Initial MERGE at 500,000 rows | 500,000 rows | 8.19 s, about **61,000 rows/s** (vs about 21,600 rows/s on 2 vCPU) |
+| Full orchestration flow, 5 Silver + 3 Gold tables per run (2 vCPU baseline) | 4 runs | 41.7 s in total; 7.8 s for a run with no source changes |
 | Test suite (lint, seed drift, 72 unit, 13 integration on PostgreSQL 16 + Spark + Delta) | 85 tests | all passing |
 
-These figures prove correctness and idempotency at volume on one small machine; they are not a forecast of Databricks throughput. The local harness collects each batch to the driver for the delta-rs writer, so its ceiling is driver memory: a 1,000,000-row run exceeds 7.8 GB. On Databricks, Delta writes are distributed across executors and that limit does not apply.
-
----|---:|---|
-| Initial load, partner CSV to silver (MERGE) | 500,000 rows | 18.6 s, about 26,900 rows/s, including typing, validation and hashing |
-| Incremental batch: 10% corrections, 5% new, 1% invalid, duplicates | 75,267 rows | 8.7 s; 49,621 updated, 24,806 inserted, 573 quarantined, 267 duplicates removed |
-| Replay of the same batch | 75,267 rows | 8.3 s; 0 rows written |
-| Silver integrity after both batches | 524,806 rows | Row count equals distinct business keys |
-| SCD Type 2, 5% of records changed | 100,000 patients | 2.7 s; 5,000 versions expired and 5,000 created; 0 keys with more than one current row |
-| SCD Type 2 replay | 5,000 rows | 0 rows written |
-| Full orchestration flow, 8 tables per run | 4 runs | 33.7 s in total; 6.0 s for a run with no source changes |
-
-These figures establish correctness and idempotency at volume on a single small machine.
-They are not a forecast of Databricks cluster throughput, which scales with cluster size.
+These figures prove correctness and idempotency at volume on one machine; they are not a forecast of Databricks throughput. The local harness collects each batch to the driver for the delta-rs writer. Above about 1M rows per batch that needs smaller Arrow batches (`CARESYNC_ARROW_BATCH_ROWS`) to stay within macOS socket buffers. On Databricks, Delta writes are distributed across executors and this path is not used.
 
 ---
 
