@@ -42,6 +42,8 @@ def local_spark():
             .config("spark.sql.ansi.enabled", "true")
             .config("spark.driver.memory", os.environ.get("CARESYNC_DRIVER_MEMORY", "2g"))
             .config("spark.driver.maxResultSize", "0")
+            .config("spark.sql.execution.arrow.maxRecordsPerBatch",
+                    os.environ.get("CARESYNC_ARROW_BATCH_ROWS", "10000"))
             .getOrCreate())
 
 
