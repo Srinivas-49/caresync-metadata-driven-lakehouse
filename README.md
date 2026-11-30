@@ -8,7 +8,7 @@ One generic pipeline · every table defined as metadata · no table-specific cod
 
 [![CI](https://github.com/Srinivas-49/caresync-metadata-driven-lakehouse/actions/workflows/ci.yml/badge.svg)](https://github.com/Srinivas-49/caresync-metadata-driven-lakehouse/actions/workflows/ci.yml)
 [![CD](https://github.com/Srinivas-49/caresync-metadata-driven-lakehouse/actions/workflows/cd.yml/badge.svg)](https://github.com/Srinivas-49/caresync-metadata-driven-lakehouse/actions/workflows/cd.yml)
-![Tests](https://img.shields.io/badge/tests-75%20passing-2ea44f)
+![Tests](https://img.shields.io/badge/tests-85%20passing-2ea44f)
 ![Python](https://img.shields.io/badge/python-3.11-3776AB?logo=python&logoColor=white)
 ![License](https://img.shields.io/badge/license-MIT-blue)
 
@@ -29,8 +29,9 @@ One generic pipeline · every table defined as metadata · no table-specific cod
 <td align="center"><b>3</b><br/><sub>gold marts<br/>contract-checked</sub></td>
 <td align="center"><b>4</b><br/><sub>load strategies<br/>FULL · APPEND · MERGE · SCD2</sub></td>
 <td align="center"><b>7</b><br/><sub>data-quality rule types<br/>quarantine · warn · fail</sub></td>
-<td align="center"><b>75</b><br/><sub>automated tests<br/>unit + end-to-end</sub></td>
+<td align="center"><b>85</b><br/><sub>automated tests<br/>unit + end-to-end</sub></td>
 <td align="center"><b>500K</b><br/><sub>row MERGE benchmark<br/>replay writes 0 rows</sub></td>
+<td align="center"><b>7</b><br/><sub>Databricks jobs as code<br/>load · ops · governance</sub></td>
 <td align="center"><b>0</b><br/><sub>secrets in source control<br/>managed identity</sub></td>
 </tr>
 </table>
@@ -46,15 +47,16 @@ One generic pipeline · every table defined as metadata · no table-specific cod
 7. [Reliability guarantees](#reliability-guarantees)
 8. [Verification](#verification)
 9. [Performance and scale](#performance-and-scale)
-10. [Observability and operations](#observability-and-operations)
-11. [Security and governance](#security-and-governance)
-12. [CI/CD and environments](#cicd)
-13. [Data model](#data-model)
-14. [Getting started](#getting-started)
-15. [Repository structure](#repository-structure)
-16. [Architecture decisions](#architecture-decisions)
-17. [Release notes](#release-notes)
-18. [Roadmap](#roadmap)
+10. [Platform operations](#platform-operations)
+11. [Observability](#observability-and-operations)
+12. [Security and governance](#security-and-governance)
+13. [CI/CD and environments](#cicd)
+14. [Data model](#data-model)
+15. [Getting started](#getting-started)
+16. [Repository structure](#repository-structure)
+17. [Architecture decisions](#architecture-decisions)
+18. [Release notes](#release-notes)
+19. [Roadmap](#roadmap)
 
 ---
 
@@ -64,7 +66,7 @@ One generic pipeline · every table defined as metadata · no table-specific cod
 |---|---|
 | **Problem** | A hospital network needs one trusted view of patients, clinicians, facilities, lab results and insurers. The data comes from an internal PostgreSQL system and from partner CSV drops that arrive late, are re-sent with corrections, contain duplicates and invalid values, and change schema without notice. Building one pipeline per table makes every new source a project and every defect a pattern to fix N times. |
 | **Solution** | A **metadata-driven lakehouse framework**. Tables, load strategy, watermarks, keys, data-quality rules, schema policy and PII classification are declared once in YAML. **One** orchestration pipeline (Azure Data Factory) and **one** transformation entry point (Databricks) load every table through tested generic loaders (FULL, APPEND, hash-checked MERGE, single-statement SCD2) into Delta Lake on Unity Catalog. |
-| **Outcome** | A new table is onboarded with **one metadata entry and a pull request**, with no new pipeline or notebook. Replays write **0 rows**. Broken partner files are stopped by a circuit breaker **without touching Silver or publishing partial Gold**. The framework is covered by **75 automated tests**, including a seven-run end-to-end scenario on real PostgreSQL and real Delta tables. |
+| **Outcome** | A new table is onboarded with **one metadata entry and a pull request**, with no new pipeline or notebook. Replays write **0 rows**. Broken partner files are stopped by a circuit breaker **without touching Silver or publishing partial Gold**. The framework is covered by **85 automated tests**, including a seven-run end-to-end scenario on real PostgreSQL and real Delta tables. |
 
 ### Capability map
 
@@ -77,6 +79,7 @@ One generic pipeline · every table defined as metadata · no table-specific cod
 | **Data quality** | 7 rule types plus type-cast validation; QUARANTINE / WARN / FAIL actions; threshold circuit breaker; the same engine as the Gold publish contract |
 | **Serving** | Dependency-aware Gold with write-audit-publish, a Lakeview dashboard and Genie |
 | **Governance** | Unity Catalog catalog per environment, group grants, PII column masks generated from metadata, no secrets in Git |
+| **Operations** | Metadata-driven integrity checks (keys, SCD2 history), hourly freshness SLAs, nightly OPTIMIZE / statistics / VACUUM, weekly governance audit, dry-run-first point-in-time restore, with every result stored in `ops` |
 | **Delivery** | Databricks Asset Bundle (dev/prod), ADF ARM deployment with trigger stop/start, GitHub Actions with OIDC, a versioned release package |
 
 ---
@@ -321,7 +324,7 @@ same control flow as `PL_MASTER`.
 
 | Suite | Tests | Coverage |
 |---|---:|---|
-| `tests/unit` | 62 | Run contract, transforms, DQ engine, MERGE/SCD2 loaders, schema contracts, metadata, governance SQL, ADF static validation |
+| `tests/unit` | 72 | Run contract, transforms, DQ engine, MERGE/SCD2 loaders, schema contracts, metadata, governance SQL, ADF static validation, operations (integrity SQL executed on Spark, freshness, retention guard, mask drift, restore validation) |
 | `tests/integration` | 13 | Seven-run end-to-end scenario: PostgreSQL to landing, bronze, silver, quarantine and gold |
 
 Local and CI runs write real Delta tables through delta-rs behind the same `TableStore`
@@ -331,10 +334,22 @@ interface used on Databricks; see [ADR-003](docs/adr/003-local-testing-with-delt
 
 ## Performance and scale
 
-Measured with `local/benchmark.py` on a 2 vCPU / 7.8 GB machine running Spark 4.0.1 in local mode. Full results: [docs/benchmarks.md](docs/benchmarks.md).
+Measured with `local/benchmark.py` (run 2026-11-30) on a 2 vCPU / 7.8 GB machine running Spark 4.0.1 in local mode with delta-rs. Full results: [docs/benchmarks.md](docs/benchmarks.md) and [docs/benchmarks.json](docs/benchmarks.json).
 
 | Workload | Volume | Result |
 |---|---:|---|
+| Initial load, partner CSV to Silver (MERGE) | 500,000 rows | 23.2 s, about **21,600 rows/s**, including typing, validation, hashing and dedupe |
+| Incremental batch: 10% corrections, 5% new, 1% invalid, duplicates | 75,267 rows | 9.5 s: **49,621 updated, 24,806 inserted, 573 quarantined, 267 duplicates removed** |
+| Replay of the same batch | 75,267 rows | 9.5 s: **0 rows written** |
+| Silver integrity after both batches | 524,806 rows | Row count = distinct business keys |
+| SCD Type 2, 5% of records changed | 100,000 patients | 3.7 s: **5,000 versions expired, 5,000 created**; **0 keys** with more than one current row |
+| SCD Type 2 replay | 5,000 rows | **0 rows written** |
+| Full orchestration flow (5 Silver + 3 Gold tables per run) | 4 runs | 41.7 s in total; 7.8 s for a run with no source changes |
+| Test suite (lint, seed drift, 72 unit, 13 integration on PostgreSQL 16 + Spark + Delta) | 85 tests | all passing |
+
+These figures prove correctness and idempotency at volume on one small machine; they are not a forecast of Databricks throughput. The local harness collects each batch to the driver for the delta-rs writer, so its ceiling is driver memory: a 1,000,000-row run exceeds 7.8 GB. On Databricks, Delta writes are distributed across executors and that limit does not apply.
+
+---|---:|---|
 | Initial load, partner CSV to silver (MERGE) | 500,000 rows | 18.6 s, about 26,900 rows/s, including typing, validation and hashing |
 | Incremental batch: 10% corrections, 5% new, 1% invalid, duplicates | 75,267 rows | 8.7 s; 49,621 updated, 24,806 inserted, 573 quarantined, 267 duplicates removed |
 | Replay of the same batch | 75,267 rows | 8.3 s; 0 rows written |
@@ -348,6 +363,24 @@ They are not a forecast of Databricks cluster throughput, which scales with clus
 
 ---
 
+## Platform operations
+
+Operations are **metadata-driven** like loading. Every job below iterates over `metadata/tables.yml`, so a table onboarded with one metadata entry is automatically integrity-checked, freshness-monitored, maintained, audited and restorable, with no extra code. The logic lives in a tested module ([`caresync/operations.py`](databricks/src/caresync/operations.py)); the notebooks are thin entry points.
+
+| Job (Asset Bundle) | Notebook | Schedule (UK time) | What it does | Output |
+|---|---|---|---|---|
+| `caresync_platform_setup` | [`nb_platform_setup`](databricks/notebooks/nb_platform_setup.py) | after every deploy | Catalog, schemas, landing volume, masking functions, grants, PII masks, calendar | Unity Catalog objects |
+| `caresync_rebuild_gold` | [`nb_rebuild_gold`](databricks/notebooks/nb_rebuild_gold.py) | on demand | Rebuild every Gold mart from current Silver with contract checks | Gold tables |
+| `caresync_data_integrity` | [`nb_data_integrity`](databricks/notebooks/nb_data_integrity.py) | daily 06:30 | Null and duplicate business keys; SCD2: one current version per key, no key without a current version, valid and non-overlapping validity intervals | `ops.integrity_results`, job fails on violation |
+| `caresync_freshness_monitor` | [`nb_freshness_monitor`](databricks/notebooks/nb_freshness_monitor.py) | hourly | Age of the last **data-changing** Delta commit per Silver/Gold table (maintenance commits ignored); OK / AT_RISK / BREACHED | `ops.freshness_results`, job fails on breach |
+| `caresync_table_maintenance` | [`nb_table_maintenance`](databricks/notebooks/nb_table_maintenance.py) | nightly 02:00 | `OPTIMIZE`, column statistics and `VACUUM` for bronze, silver, quarantine and gold; retention below 7 days is rejected | `ops.maintenance_log` |
+| `caresync_governance_audit` | [`nb_governance_audit`](databricks/notebooks/nb_governance_audit.py) | weekly, Monday 07:00 | Every PII column declared in metadata carries a column mask; analysts hold no privilege below Gold | `ops.governance_audit`, job fails on drift |
+| `caresync_restore_table` | [`nb_restore_table`](databricks/notebooks/nb_restore_table.py) | manual | Point-in-time `RESTORE` of one metadata-managed table by version or timestamp; **dry run by default**, showing history and row-count impact first | `ops.restore_log` |
+
+The integrity SQL is not only generated but **executed in the unit tests on Spark** against SCD2 data seeded with each kind of defect. Every check must find exactly the defects planted and report zero on a clean history.
+
+---
+
 ## Observability and operations
 
 | Signal | Where | Use |
@@ -358,6 +391,10 @@ They are not a forecast of Databricks cluster throughput, which scales with clus
 | Data-quality trend | `ctrl.vw_dq_trend`, `ctrl.dq_result` | Partner data quality over time, per rule |
 | Run drill-down | `EXEC ctrl.usp_get_run_summary @run_id` | Full audit of one run: tables, rows, rules, errors |
 | Quarantined rows | `quarantine.<table>` | Rejected records with reasons, shareable with the partner |
+| Integrity history | `ops.integrity_results` | Key and SCD2 integrity per table per day |
+| Freshness history | `ops.freshness_results` | Hourly age of every Silver and Gold table against its SLA |
+| Governance drift | `ops.governance_audit` | Missing PII masks, over-privileged analyst grants |
+| Change control | `ops.maintenance_log`, `ops.restore_log` | What was optimised, vacuumed or restored, when and with what effect |
 
 The [operations runbook](docs/runbook.md) maps each failure signature (circuit breaker, schema drift, skipped Gold, contract violation, stuck runs, backfills) to a safe recovery action. Reruns are always safe because of invariants I1–I3.
 
@@ -368,6 +405,7 @@ The [operations runbook](docs/runbook.md) maps each failure signature (circuit b
 - **No secrets in source control.** ADF uses its system-assigned managed identity for Azure SQL, ADLS, Key Vault and Databricks. The source credentials and the alert endpoint are read from Key Vault at run time.
 - **Environment isolation.** One Unity Catalog catalog per environment (`adb_caresync_dev`, `adb_caresync`), schemas per layer, and a governed landing volume on an external location.
 - **Least privilege.** Analysts are granted the Gold schema only. Production bundle jobs run as a service principal, and job clusters are constrained by a cluster policy (single-user mode, fixed runtime and node types).
+- **Continuous verification.** A weekly audit compares the masks and grants actually present in Unity Catalog with what metadata declares, and fails on drift.
 - **PII by declaration.** Columns listed in `pii_columns` are compiled into Unity Catalog column masks at deployment. `caresync_pii_readers` see clear values; everyone else sees redacted strings and year-only dates.
 - **Keyless delivery.** CI/CD authenticates through GitHub OIDC federated to Entra ID, so no long-lived tokens are stored in GitHub.
 
@@ -459,7 +497,8 @@ Azure deployment: [docs/deployment.md](docs/deployment.md) · Operations: [docs/
 ├── adf/                      Data Factory resources (pipelines, datasets, linked services, trigger)
 ├── databricks/
 │   ├── src/caresync/         Framework package
-│   ├── notebooks/            Entry points for ADF and bundle jobs
+│   ├── notebooks/            Entry points: load, gold, platform setup, integrity, freshness,
+│   │                         maintenance, governance audit, restore
 │   ├── sql/                  Gold marts and reference data
 │   ├── resources/            Asset Bundle job definitions
 │   └── dashboards/           Lakeview dashboard
@@ -488,7 +527,9 @@ Scaling considerations are documented in [docs/architecture.md](docs/architectur
 
 ## Release notes
 
-Version 2 consolidates the previous Data Factory and Databricks repositories and resolves
+**2.1**: a metadata-driven platform operations layer: data-integrity checks (keys and SCD2 history), freshness SLAs on Delta commit history, nightly table maintenance with a retention guard, a governance drift audit, a dry-run-first point-in-time restore, an `ops` schema for operational history, and a versioned release package in CD.
+
+**2.0**: consolidates the previous Data Factory and Databricks repositories and resolves
 eleven defects, including trigger scheduling, watermark race conditions, failure auditing and
 failure alerting. It also removes stored credentials in favour of managed identity.
 See [docs/changelog-v2.md](docs/changelog-v2.md).
@@ -500,7 +541,7 @@ See [docs/changelog-v2.md](docs/changelog-v2.md).
 - Auto Loader for landing to bronze at higher file volumes
 - Incremental gold from silver Change Data Feed
 - Soft-delete handling for change-data-capture sources
-- Per-table freshness SLAs with alerting
+- Per-table freshness SLA thresholds declared in metadata (a single SLA is enforced today)
 - Operational dashboards over `ctrl.audit_log` and `ctrl.dq_result`
 
 ---

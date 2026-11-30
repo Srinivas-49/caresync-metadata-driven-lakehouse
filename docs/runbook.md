@@ -28,3 +28,12 @@ SELECT * FROM ctrl.dq_result WHERE adf_run_id = '<run id>' AND passed = 0;
 - Rerunning the **same ADF run** (retry from failure): bronze uses `replaceWhere` on `_batch_id`, so nothing is duplicated.
 - Running **a new run** after a failure: the watermark was not advanced, so the same window is re-read.
 - **Replaying already-loaded data**: MERGE updates only rows whose `_row_hash` changed. SCD2 creates no new version for unchanged rows.
+
+## Platform operations jobs
+
+| Signal | Where to look | Action |
+|---|---|---|
+| `caresync_data_integrity` failed | `SELECT * FROM <catalog>.ops.integrity_results WHERE status = 'FAIL' ORDER BY run_ts DESC` | Each row carries the exact SQL of the failing check. Run it to see the offending keys, fix the upstream cause, then reload the table (reset its watermark) or restore it. |
+| `caresync_freshness_monitor` failed | `SELECT * FROM <catalog>.ops.freshness_results WHERE status <> 'OK' ORDER BY checked_at DESC` | Check the latest `PL_MASTER` run report. A breached Gold table usually means an upstream Silver table failed and Gold was skipped. |
+| `caresync_governance_audit` failed | `SELECT * FROM <catalog>.ops.governance_audit ORDER BY run_ts DESC` | Missing mask: run `caresync_platform_setup`. Analyst privilege below Gold: revoke it and find who granted it in the Unity Catalog audit log. |
+| Bad data published to a table | `DESCRIBE HISTORY <table>` | Run `caresync_restore_table` with `dry_run=true` and the target `version` or `timestamp`. Review the row-count impact, then rerun with `dry_run=false`. Every restore is recorded in `ops.restore_log`, and the pre-restore version remains available. |

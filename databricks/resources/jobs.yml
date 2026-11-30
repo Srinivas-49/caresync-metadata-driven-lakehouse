@@ -34,3 +34,115 @@ resources:
             notebook_path: ../notebooks/nb_rebuild_gold.py
             base_parameters:
               catalog: ${var.catalog}
+
+    caresync_data_integrity:
+      name: "[${bundle.target}] caresync - data integrity checks"
+      description: >-
+        Metadata-driven integrity checks on silver and gold: null and duplicate
+        business keys, and SCD2 history integrity (one current version per key,
+        valid and non-overlapping validity intervals). Results are appended to
+        ops.integrity_results; the job fails on any error-severity violation.
+      max_concurrent_runs: 1
+      schedule:
+        quartz_cron_expression: "0 30 6 * * ?"
+        timezone_id: Europe/London
+      tags:
+        project: caresync
+        layer: operations
+      tasks:
+        - task_key: data_integrity
+          notebook_task:
+            notebook_path: ../notebooks/nb_data_integrity.py
+            base_parameters:
+              catalog: ${var.catalog}
+              fail_on_violation: "true"
+
+    caresync_freshness_monitor:
+      name: "[${bundle.target}] caresync - freshness monitor"
+      description: >-
+        Hourly freshness SLA check on every silver and gold table, based on the
+        last data-changing Delta commit (maintenance commits are ignored).
+        Results are appended to ops.freshness_results.
+      max_concurrent_runs: 1
+      schedule:
+        quartz_cron_expression: "0 0 * * * ?"
+        timezone_id: Europe/London
+      tags:
+        project: caresync
+        layer: operations
+      tasks:
+        - task_key: freshness
+          notebook_task:
+            notebook_path: ../notebooks/nb_freshness_monitor.py
+            base_parameters:
+              catalog: ${var.catalog}
+              sla_hours: "26"
+              fail_on_breach: "true"
+
+    caresync_table_maintenance:
+      name: "[${bundle.target}] caresync - table maintenance"
+      description: >-
+        Nightly OPTIMIZE, column statistics and VACUUM (minimum 7-day retention)
+        for every bronze, silver, quarantine and gold table declared in metadata.
+      max_concurrent_runs: 1
+      schedule:
+        quartz_cron_expression: "0 0 2 * * ?"
+        timezone_id: Europe/London
+      tags:
+        project: caresync
+        layer: operations
+      tasks:
+        - task_key: maintenance
+          notebook_task:
+            notebook_path: ../notebooks/nb_table_maintenance.py
+            base_parameters:
+              catalog: ${var.catalog}
+              vacuum: "true"
+              retain_hours: "168"
+
+    caresync_governance_audit:
+      name: "[${bundle.target}] caresync - governance audit"
+      description: >-
+        Weekly audit that every PII column declared in metadata carries a Unity
+        Catalog column mask, and that analysts hold no privileges below gold.
+      max_concurrent_runs: 1
+      schedule:
+        quartz_cron_expression: "0 0 7 ? * MON"
+        timezone_id: Europe/London
+      tags:
+        project: caresync
+        layer: governance
+      tasks:
+        - task_key: governance_audit
+          notebook_task:
+            notebook_path: ../notebooks/nb_governance_audit.py
+            base_parameters:
+              catalog: ${var.catalog}
+
+    caresync_restore_table:
+      name: "[${bundle.target}] caresync - restore table (manual)"
+      description: >-
+        Operator runbook: point-in-time restore of one metadata-managed table with
+        Delta time travel. Dry run by default; shows history and row-count impact
+        before anything changes, and records every restore in ops.restore_log.
+      max_concurrent_runs: 1
+      tags:
+        project: caresync
+        layer: operations
+      parameters:
+        - name: layer
+          default: silver
+        - name: table_name
+          default: ""
+        - name: version
+          default: ""
+        - name: timestamp
+          default: ""
+        - name: dry_run
+          default: "true"
+      tasks:
+        - task_key: restore
+          notebook_task:
+            notebook_path: ../notebooks/nb_restore_table.py
+            base_parameters:
+              catalog: ${var.catalog}

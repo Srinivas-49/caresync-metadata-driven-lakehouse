@@ -23,6 +23,7 @@ def bootstrap_statements(catalog: str, landing_location: str | None) -> list[str
         ("gold", "Business-level aggregates published to BI and Genie"),
         ("quarantine", "Rows rejected by data-quality rules, with reasons"),
         ("governance", "Masking functions and policies"),
+        ("ops", "Platform operations: integrity, freshness, governance audit, maintenance and restore history"),
     ]:
         stmts.append(f"CREATE SCHEMA IF NOT EXISTS {catalog}.{schema} COMMENT '{comment}'")
     if landing_location:
@@ -50,6 +51,7 @@ def grant_statements(catalog: str) -> list[str]:
         f"GRANT ALL PRIVILEGES ON SCHEMA {catalog}.silver TO `{ENGINEERS}`",
         f"GRANT ALL PRIVILEGES ON SCHEMA {catalog}.gold TO `{ENGINEERS}`",
         f"GRANT ALL PRIVILEGES ON SCHEMA {catalog}.quarantine TO `{ENGINEERS}`",
+        f"GRANT ALL PRIVILEGES ON SCHEMA {catalog}.ops TO `{ENGINEERS}`",
         f"GRANT READ VOLUME ON VOLUME {catalog}.landing.raw TO `{ENGINEERS}`",
         f"GRANT USE SCHEMA ON SCHEMA {catalog}.gold TO `{ANALYSTS}`",
         f"GRANT SELECT ON SCHEMA {catalog}.gold TO `{ANALYSTS}`",
